@@ -25,7 +25,7 @@ public class Layer(string name, FrameworkElement element) : INotifyPropertyChang
 
 public partial class EditorView : UserControl
 {
-    record StripItem(string Name, BitmapSource Image, Effect? Effect, Photo? Photo);
+    record StripItem(string Name, BitmapSource Thumb, Effect Effect);
     record Tool(string Name, string Glyph, string Color, string[] Options, string Hint);
 
     static readonly Tool[] ToolSet =
@@ -52,7 +52,10 @@ public partial class EditorView : UserControl
     double _textSize = 48;
     bool _filling;
 
+    List<Photo> _siblings = [];
+
     public event Action? CloseRequested;
+    public event Action<Photo>? PhotoPicked;
 
     public EditorView()
     {
@@ -77,10 +80,11 @@ public partial class EditorView : UserControl
 
     public void SelectTool(string name) => Tools.Children.OfType<RadioButton>().First(b => ((Tool)b.Tag).Name == name).IsChecked = true;
 
-    public void Load(Photo p)
+    public void Load(Photo p, BitmapSource image, List<Photo> siblings)
     {
         _photo = p;
-        _original = _image = p.Image;
+        _siblings = siblings;
+        _original = _image = image;
         _undo.Clear();
         _redo.Clear();
         _layers.Clear();
@@ -88,7 +92,7 @@ public partial class EditorView : UserControl
         _layers.Add(new Layer("Hintergrund", Picture) { Visible = true });
         LayerList.SelectedIndex = 0;
         Picture.Opacity = 1;
-        Display(p.Image);
+        Display(image);
         if (ShowEffects.IsChecked == true) FillStrip(); else ShowEffects.IsChecked = true;
         Dispatcher.BeginInvoke(Fit, DispatcherPriority.Loaded);
     }
@@ -217,22 +221,22 @@ public partial class EditorView : UserControl
         if (ShowEffects.IsChecked == true)
         {
             var small = new TransformedBitmap(_original, new ScaleTransform(160.0 / _original.PixelWidth, 160.0 / _original.PixelWidth));
-            StripList.ItemsSource = Effects.All.Select(f => new StripItem(f.Name, f.Apply(small), f, null)).ToList();
+            StripList.ItemsSource = Effects.All.Select(f => new StripItem(f.Name, f.Apply(small), f)).ToList();
         }
-        else StripList.ItemsSource = Demo.All.Where(p => p.Folder == _photo!.Folder).Select(p => new StripItem(p.Name, p.Image, null, p)).ToList();
+        else StripList.ItemsSource = _siblings;
         _filling = false;
     }
 
     void StripPicked(object s, SelectionChangedEventArgs e)
     {
-        if (_filling || StripList.SelectedItem is not StripItem it) return;
+        if (_filling || StripList.SelectedItem is not { } it) return;
         StripList.SelectedIndex = -1;
-        if (it.Effect is { } fx) Apply(fx);
-        else if (it.Photo is { } p && p != _photo)
+        if (it is StripItem fx) Apply(fx.Effect);
+        else if (it is Photo p && p != _photo)
         {
             if ((_undo.Count > 0 || _layers.Count > 1) && MessageBox.Show(Window.GetWindow(this),
                 "Die Änderungen an diesem Bild gehen verloren. Trotzdem wechseln?", "Bild wechseln", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-            Load(p);
+            PhotoPicked?.Invoke(p);
         }
     }
 

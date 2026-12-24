@@ -40,7 +40,7 @@ public static class Effects
 
     static byte Clamp(double v) => (byte)Math.Clamp(v, 0, 255);
 
-    static (byte[] Data, int Stride) Read(BitmapSource src)
+    internal static (byte[] Data, int Stride) Read(BitmapSource src)
     {
         var c = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
         int stride = c.PixelWidth * 4;
@@ -49,9 +49,9 @@ public static class Effects
         return (d, stride);
     }
 
-    static BitmapSource Write(BitmapSource like, byte[] d, int stride)
+    internal static BitmapSource Write(int w, int h, byte[] d, int stride)
     {
-        var r = BitmapSource.Create(like.PixelWidth, like.PixelHeight, 96, 96, PixelFormats.Bgra32, null, d, stride);
+        var r = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, d, stride);
         r.Freeze();
         return r;
     }
@@ -67,7 +67,7 @@ public static class Effects
                 d[i] = Clamp(b); d[i + 1] = Clamp(g); d[i + 2] = Clamp(r);
             }
         });
-        return Write(src, d, stride);
+        return Write(src.PixelWidth, src.PixelHeight, d, stride);
     }
 
     static BitmapSource Blur(BitmapSource src)
@@ -79,7 +79,7 @@ public static class Effects
             d = Box(d, w, h, stride, rad, 4, stride);
             d = Box(d, h, w, stride, rad, stride, 4);
         }
-        return Write(src, d, stride);
+        return Write(src.PixelWidth, src.PixelHeight, d, stride);
     }
 
     // Gleitender Mittelwert entlang einer Richtung (step); lines läuft quer dazu.

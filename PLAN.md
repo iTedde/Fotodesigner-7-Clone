@@ -29,8 +29,10 @@ Auswahl mit selektiver Korrektur, Text, einfache Ebenen, etwa zehn Effekte, Rüc
 
 ## Stand
 
-1. Klickbarer Entwurf mit künstlichen Beispielbildern – fertig, wartet auf Freigabe
-2. Funktionen „Verwalten“
+1. Klickbarer Entwurf – fertig und freigegeben
+2. Funktionen „Verwalten“ – fertig. Offen: direkter Import vom Handy per USB-Kabel (MTP)
 3. Funktionen „Bearbeiten“
 
-Selbsttest: `FotoStudio.exe --selbsttest <Ordner>` (Ergebnis in `ergebnis.txt`, dazu Bildschirmfotos)
+Daten (Datenbank, Vorschaubilder, Sicherungen, fehler.log): `%LOCALAPPDATA%\FotoStudio`
+
+Selbsttest: `FotoStudio.exe --selbsttest <neuer Ordner> [alltag|gross]` (Ergebnis in `ergebnis.txt`, dazu Bildschirmfotos)

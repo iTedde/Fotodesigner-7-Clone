@@ -1,95 +1,301 @@
+using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Microsoft.Data.Sqlite;
 
 namespace FotoStudio;
 
-/// <summary>Klickt sich durch die Oberfläche, prüft Ergebnisse und speichert Bilder. Ergebnis steht in ergebnis.txt.</summary>
+/// <summary>Prüft Datenbank und Oberfläche mit echten Dateien in einem Testordner. Ergebnis: ergebnis.txt und Bildschirmfotos.</summary>
 static class SelfTest
 {
-    public static async void Run(MainWindow win, string folder)
-    {
-        Directory.CreateDirectory(folder);
-        var log = new List<string>();
-        int failed = 0;
-        void Check(string what, bool ok) { log.Add($"{(ok ? "OK    " : "FEHLER")} {what}"); if (!ok) failed++; }
-        async Task Shot(string name)
-        {
-            await win.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
-            var root = (FrameworkElement)win.Content;
-            var bmp = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-            bmp.Render(root);
-            var enc = new PngBitmapEncoder();
-            enc.Frames.Add(BitmapFrame.Create(bmp));
-            using var f = File.Create(Path.Combine(folder, name + ".png"));
-            enc.Save(f);
-        }
-        static void Click(ButtonBase b) => b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+    static readonly List<string> Log = [];
+    static int _failed;
+    static void Check(string what, bool ok) { Log.Add($"{(ok ? "OK    " : "FEHLER")} {what}"); if (!ok) _failed++; }
 
+    static async Task<bool> Until(Func<bool> done, double seconds = 12)
+    {
+        var t = Stopwatch.StartNew();
+        while (!done()) { if (t.Elapsed.TotalSeconds > seconds) return false; await Task.Delay(40); }
+        return true;
+    }
+
+    static async Task Shot(FrameworkElement root, string path)
+    {
+        await root.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+        var bmp = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        bmp.Render(root);
+        SavePng(bmp, path);
+    }
+
+    static void SavePng(BitmapSource b, string path)
+    {
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(b));
+        using var f = File.Create(path);
+        enc.Save(f);
+    }
+
+    static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+
+    public static async Task Run(string folder, string part)
+    {
+        folder = Path.GetFullPath(folder);
+        // Nur in einem neuen oder leeren Ordner arbeiten, damit nie fremde Dateien betroffen sind.
+        if (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any()) { Application.Current.Shutdown(2); return; }
+        Directory.CreateDirectory(folder);
+        Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         try
         {
-            var m = win.Manager;
-            var ed = win.Editor;
-            await Shot("1-verwalten");
-            Check("Ordner zeigt 7 Bilder", m.Strip.Items.Count == 7);
-
-            m.Strip.SelectedIndex = 2;
-            Check("Filmstreifen-Auswahl wird übernommen", m.Current == m.Strip.Items[2]);
-            int before = Demo.Album.Count;
-            m.AddToAlbum(); m.AddToAlbum();
-            Check("Ins Album genau einmal", Demo.Album.Count == before + 1);
-            Click((Button)m.StarBar.Children[4]);
-            Check("5 Sterne vergeben", m.Current!.Rating == 5);
-
-            m.CategoryHeader.IsChecked = true;
-            m.ModeTiles.IsChecked = true;
-            Check("Nur ein Reiter offen", m.PhotosHeader.IsChecked == false && m.CategoryTree.Visibility == Visibility.Visible &&m.FolderList.Visibility == Visibility.Collapsed);
-            m.Search.Text = "wander";
-            Check("Suche findet den Ordner Wanderung", m.Tiles.Items.Count == 7);
-            await Shot("2-miniaturen-suche");
-            m.Search.Text = "gibtesnicht";
-            Check("Leere Suche ohne Absturz", m.Tiles.Items.Count == 0 && m.Current is null);
-            m.Search.Text = "";
-            m.ModeList.IsChecked = true;
-            await Shot("3-liste");
-
-            m.ModeStrip.IsChecked = true;
-            m.OptimizeToggle.IsChecked = true;
-            Click(m.OptimizeToggle);
-            var img = m.Current!.Image;
-            m.OBright.Value = 30; m.OSat.Value = 60;
-            Check("Optimieren ändert die Anzeige", !ReferenceEquals(img, m.Current.Image));
-            await Shot("4-optimieren");
-            m.OBright.Value = 0; m.OSat.Value = 0;
-
-            win.OpenEditor(m.Current);
-            await Shot("5-editor");
-            Check("10 Effekte in der Leiste", ed.StripList.Items.Count == 10);
-            var src = ed.Picture.Source;
-            ed.StripList.SelectedIndex = 1;
-            Check("Effekt angewendet", !ReferenceEquals(src, ed.Picture.Source));
-            ed.Undo();
-            Check("Rückgängig stellt das Bild wieder her", ReferenceEquals(src, ed.Picture.Source));
-            ed.Redo();
-            Check("Wiederholen", !ReferenceEquals(src, ed.Picture.Source));
-            ed.SelectTool("Text");
-            ed.AddText("Sommer 2025", new Point(60, 60));
-            Check("Text liegt auf eigener Ebene", ed.LayerList.Items.Count == 2);
-            await Shot("6-editor-text-sepia");
-            ed.ShowPhotos.IsChecked = true;
-            Check("Leiste zeigt Bilder", ed.StripList.Items.Count == 7);
-            await Shot("7-editor-bilder");
-            win.OpenManager();
-            Check("Zurück zum Verwalten", m.IsVisible && !ed.IsVisible);
+            var t = Stopwatch.StartNew();
+            if (part != "gross") await Everyday(folder);
+            if (part != "alltag") await Large(folder);
+            Log.Add($"       Dauer {t.Elapsed.TotalSeconds:0} s");
         }
-        catch (Exception ex) { failed++; log.Add("FEHLER " + ex); }
+        catch (Exception ex) { _failed++; Log.Add("FEHLER " + ex); }
+        Log.Add(_failed == 0 ? "ALLES OK" : $"{_failed} FEHLER");
+        File.WriteAllLines(Path.Combine(folder, "ergebnis.txt"), Log);
+        Application.Current.Shutdown(_failed == 0 ? 0 : 1);
+    }
 
-        log.Add(failed == 0 ? "ALLES OK" : $"{failed} FEHLER");
-        File.WriteAllLines(Path.Combine(folder, "ergebnis.txt"), log);
-        Application.Current.Shutdown(failed == 0 ? 0 : 1);
+    static async Task Everyday(string folder)
+    {
+        string pics = Path.Combine(folder, "Fotos"), data = Path.Combine(folder, "Daten"), ext = Path.Combine(folder, "Platte"), shots = folder;
+        for (int i = 0; i < 12; i++) Demo.WriteJpeg(Path.Combine(pics, "Sommerurlaub", $"DSC_{1201 + i}.JPG"), i, new DateTime(2024, 7, 12, 10, 0, 0).AddDays(i));
+        for (int i = 0; i < 6; i++) Demo.WriteJpeg(Path.Combine(pics, "Wanderung", $"IMG_{10 + i}.jpg"), 20 + i, new DateTime(2025, 5, 3, 9, 0, 0).AddHours(i));
+        Demo.WriteJpeg(Path.Combine(pics, "Wanderung", "Hochkant.jpg"), 40, new DateTime(2025, 5, 4), orientation: 6);
+        for (int i = 0; i < 4; i++) Demo.WriteJpeg(Path.Combine(ext, $"Archiv_{i}.jpg"), 50 + i, new DateTime(2019, 8, 2 + i));
+        SavePng(Demo.Paint(60, 400, 300), Path.Combine(pics, "Grafik.png"));
+        File.WriteAllText(Path.Combine(pics, "kaputt.jpg"), "kein Bild");
+        File.WriteAllText(Path.Combine(pics, "notiz.txt"), "kein Foto");
+        var before = Directory.GetFiles(pics, "*", SearchOption.AllDirectories).ToDictionary(f => f, Hash);
+
+        var lib = new Library(data);
+        var win = new MainWindow(lib);
+        win.Show();
+        var m = win.Manager;
+        await lib.StartAsync();
+        Check("Leere Datenbank zeigt den Willkommenstext", m.Welcome.IsVisible);
+        await Shot((FrameworkElement)win.Content, Path.Combine(shots, "0-leer.png"));
+
+        // Erst ein Unterordner, dann der übergeordnete: Sterne müssen erhalten bleiben.
+        await lib.AddRootAsync(Path.Combine(pics, "Wanderung"));
+        lib.SetRating([lib.Photos.First(p => p.Name == "IMG_10.jpg")], 4);
+        await lib.AddRootAsync(pics);
+        Check("Übergeordneter Ordner übernimmt den Unterordner", lib.Roots.Count == 1 && lib.Photos.Count == 21);
+        Check("Sterne überstehen das Zusammenlegen", lib.Photos.Single(p => p.Name == "IMG_10.jpg").Rating == 4);
+        await lib.AddRootAsync(ext);
+        Check("Einlesen wird fertig", await Until(() => lib.Photos.All(p => p.Indexed)));
+        Photo P(string name) => lib.Photos.Single(p => p.Name == name);
+
+        Check("Aufnahmedatum aus der Datei", P("DSC_1203.JPG").Date == new DateTime(2024, 7, 14, 10, 0, 0));
+        Check("Kamera aus der Datei", P("DSC_1203.JPG").Camera == "Testkamera");
+        var tall = P("Hochkant.jpg");
+        var tallImg = Images.Load(tall.FullPath, 0);
+        Check($"Hochkant-Foto richtig herum (Datenbank {tall.Width}x{tall.Height}, Bild {tallImg.PixelWidth}x{tallImg.PixelHeight})", tall is { Width: 600, Height: 900 } && tallImg.PixelHeight == 900);
+        Check("Beschädigte Datei stört nicht", P("kaputt.jpg") is { Indexed: true, Width: 0 });
+
+        // ---- Oberfläche ----
+        m.FolderList.SelectedItem = m.FolderList.Items.Cast<FolderInfo>().Single(f => f.Name == "Sommerurlaub");
+        Check("Ordner zeigt 12 Bilder", m.Visible.Count == 12);
+        Check("Großes Bild wird geladen", await Until(() => m.Big.Source is BitmapSource { PixelWidth: 900 }));
+        await Until(() => m.Visible.All(p => p.Thumb is not null));
+        await Shot((FrameworkElement)win.Content, Path.Combine(shots, "1-verwalten.png"));
+
+        m.Strip.SelectedIndex = 2;
+        m.Rate(5);
+        Check("Sterne vergeben", P("DSC_1203.JPG").Rating == 5);
+        m.AddToAlbum(m.Selected());
+        m.AddToAlbum(m.Selected());
+        m.AddToAlbum([P("DSC_1201.JPG"), P("DSC_1202.JPG")]);
+        var album = m.CurrentAlbum!;
+        Check("Album ohne Doppelte", album.Shown.Count == 3);
+        lib.MoveInAlbum(album, P("DSC_1202.JPG"), P("DSC_1203.JPG"));
+        Check("Album umsortiert", album.Shown[0].Name == "DSC_1202.JPG");
+        var cat = lib.Categories.First(c => c.Name == "Urlaub");
+        lib.Assign([P("DSC_1201.JPG"), P("DSC_1204.JPG")], cat, true);
+
+        m.ModeTiles.IsChecked = true;
+        m.CategoryHeader.IsChecked = true;
+        m.Search.Text = "urlaub 2024 juli";
+        Check("Suche mit mehreren Wörtern", await Until(() => m.Visible.Count == 12 && m.ViewTitle.Text.Contains("Suche")));
+        await Until(() => m.Visible.All(p => p.Thumb is not null));
+        await Shot((FrameworkElement)win.Content, Path.Combine(shots, "2-miniaturen.png"));
+        m.Search.Text = "gibtesnicht";
+        Check("Suche ohne Treffer", await Until(() => m.Visible.Count == 0) && m.Current is null);
+        m.Search.Text = "";
+        await Until(() => m.Visible.Count == 12);
+        m.ModeList.IsChecked = true;
+        await Shot((FrameworkElement)win.Content, Path.Combine(shots, "3-liste.png"));
+
+        // ---- Optimieren ----
+        m.ModeStrip.IsChecked = true;
+        m.Strip.SelectedItem = P("DSC_1205.JPG");
+        await Until(() => m.Big.Source is BitmapSource { PixelWidth: 900 } && m.InfoText.Text.Contains("DSC_1205"));
+        await Task.Delay(300);
+        m.OptimizeToggle.IsChecked = true;
+        m.OptimizeToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        m.OBright.Value = 20; m.OSat.Value = 40;
+        m.CropTo(new Rect(0.25, 0.25, 0.5, 0.5));
+        Check("Zuschnitt in der Vorschau", m.Big.Source is BitmapSource { PixelWidth: 450, PixelHeight: 300 });
+        await Shot((FrameworkElement)win.Content, Path.Combine(shots, "4-optimieren.png"));
+        var saved = await m.SaveCurrentEdit();
+        Check("Optimiertes Bild als neue Datei", saved is not null && Path.GetFileName(saved) == "DSC_1205_bearbeitet.jpg" && Images.ReadInfo(saved) is { Width: 450, Height: 300 });
+        Check("Neue Datei behält das Aufnahmedatum", saved is not null && Images.ReadInfo(saved).Taken == P("DSC_1205.JPG").Date);
+        Check("Neue Datei erscheint in der Datenbank", lib.Photos.Any(p => p.Name == "DSC_1205_bearbeitet.jpg"));
+        m.OptimizeToggle.IsChecked = false;
+        m.OptimizeToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        EditMath();
+
+        // ---- Import, Export, Druck ----
+        var card = Path.Combine(folder, "Karte", "DCIM");
+        for (int i = 0; i < 3; i++) Demo.WriteJpeg(Path.Combine(card, $"NEU_{i}.jpg"), 70 + i, new DateTime(2025, 12, 24));
+        File.Copy(P("DSC_1201.JPG").FullPath, Path.Combine(card, "DSC_1201.JPG"));
+        var imp = new ImportWindow(lib);
+        await imp.LoadAsync(card);
+        bool imported = await imp.RunAsync(Path.Combine(pics, "Import"));
+        Check("Import lässt Bekanntes aus und legt Tagesordner an", imported && Directory.GetFiles(Path.Combine(pics, "Import", "2025-12-24")).Length == 3);
+        Check("Karte bleibt unverändert", Directory.GetFiles(card).Length == 4);
+        imp.Close();
+        var (ok, errors) = await Task.Run(() => ExportWindow.Run([P("DSC_1201.JPG"), P("Hochkant.jpg")], Path.Combine(folder, "Export"), 300, null, default));
+        Check("Export verkleinert", ok == 2 && errors.Count == 0 && Images.ReadInfo(Path.Combine(folder, "Export", "Hochkant.jpg")) is { Width: 200, Height: 300 });
+        var pages = new PhotoPaginator(lib.Photos.Where(p => p.Name.StartsWith("DSC")).Take(5).ToList(), 4, new Size(794, 1123));
+        var sheet = new RenderTargetBitmap(794, 1123, 96, 96, PixelFormats.Pbgra32);
+        var white = new DrawingVisual();
+        using (var dc = white.RenderOpen()) dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, 794, 1123));
+        sheet.Render(white);
+        sheet.Render(pages.GetPage(0).Visual);
+        SavePng(sheet, Path.Combine(shots, "5-druckseite.png"));
+        Check("Druck auf zwei Seiten", pages.PageCount == 2);
+
+        // ---- Verschieben, Fehlen, Wiederkehren ----
+        var moved = P("DSC_1203.JPG");
+        Directory.CreateDirectory(Path.Combine(pics, "Beste"));
+        var oldPath = moved.FullPath;
+        var newPath = Path.Combine(pics, "Beste", "Umbenannt.jpg");
+        File.Move(oldPath, newPath);
+        Check("Überwachung bemerkt Verschieben von allein, Sterne bleiben", await Until(() => moved.Name == "Umbenannt.jpg") && moved.Rating == 5 && album.Shown.Contains(moved));
+        File.Move(newPath, oldPath);
+        await Until(() => moved.Name == "DSC_1203.JPG");
+        var away = Path.Combine(folder, "weg.jpg");
+        File.Move(P("DSC_1201.JPG").FullPath, away);
+        Check("Fehlendes Foto verschwindet aus Ansicht und Album", await Until(() => lib.Photos.All(p => p.Name != "DSC_1201.JPG")) && album.Shown.Count == 2);
+        File.Move(away, Path.Combine(pics, "Sommerurlaub", "DSC_1201.JPG"));
+        Check("Wieder da: Album und Kategorie erhalten", await Until(() => lib.Photos.Any(p => p.Name == "DSC_1201.JPG")) && album.Shown.Count == 3 && P("DSC_1201.JPG").Cats!.Contains(cat));
+
+        lib.SetRating([P("Archiv_1.jpg")], 3);
+        Directory.Move(ext, ext + "-ab");
+        Check("Platte ab: Fotos bleiben als nicht verbunden", await Until(() => !P("Archiv_1.jpg").Root.Online) && lib.Photos.Count(p => p.Name.StartsWith("Archiv")) == 4);
+        P("Archiv_2.jpg").ResetThumb();
+        Check("Platte ab: Vorschau weiter vorhanden", await Until(() => P("Archiv_2.jpg").Thumb is not null));
+        m.FolderList.SelectedItem = m.FolderList.Items.Cast<FolderInfo>().Single(f => f.Name == "Platte");
+        await Shot((FrameworkElement)win.Content, Path.Combine(shots, "6-platte-ab.png"));
+        Directory.Move(ext + "-ab", ext);
+        Check("Platte wieder da", await Until(() => P("Archiv_1.jpg").Root.Online) && P("Archiv_1.jpg").Rating == 3);
+
+        // ---- Löschen ----
+        Demo.WriteJpeg(Path.Combine(pics, "FotoStudio-Testbild.jpg"), 99, DateTime.Now);
+        await Until(() => lib.Photos.Any(p => p.Name == "FotoStudio-Testbild.jpg"));
+        int deleted = lib.Recycle([P("FotoStudio-Testbild.jpg")], IntPtr.Zero, out _);
+        Check("Löschen verschiebt in den Papierkorb", deleted == 1 && lib.Photos.All(p => p.Name != "FotoStudio-Testbild.jpg"));
+
+        // ---- Editor ----
+        await win.OpenEditor(P("DSC_1202.JPG"));
+        Check("Editor öffnet das echte Foto", win.Editor.IsVisible && win.Editor.Picture.Source is BitmapSource { PixelWidth: 900 });
+        await Shot((FrameworkElement)win.Content, Path.Combine(shots, "7-editor.png"));
+        win.OpenManager();
+
+        // ---- Sicherung, Neustart ----
+        var backup = Path.Combine(folder, "sicherung.db");
+        lib.BackupTo(backup);
+        lib.ExportCsv(Path.Combine(folder, "export.csv"));
+        Check("CSV enthält alle Fotos", File.ReadAllLines(Path.Combine(folder, "export.csv")).Length == lib.Photos.Count + 1);
+        lib.SetRating([P("DSC_1202.JPG")], 1);
+        lib.StageRestore(backup);
+        win.Close();
+        using (var again = new Library(data)) Check("Neustart behält Sterne und Albumreihenfolge", again.Photos.Single(p => p.Name == "DSC_1202.JPG").Rating == 1 && again.Albums[0].Shown[0].Name == "DSC_1202.JPG");
+        Library.ApplyRestore(data);
+        using (var again = new Library(data)) Check("Wiederherstellen bringt den alten Stand", again.Photos.Single(p => p.Name == "DSC_1202.JPG").Rating == 0 && again.Photos.Single(p => p.Name == "DSC_1203.JPG").Rating == 5);
+
+        Check("Alle Originale unverändert", before.All(b => File.Exists(b.Key) && Hash(b.Key) == b.Value));
+    }
+
+    // Vorschau und volle Auflösung müssen denselben Punkt treffen, auch nach Drehen und Zuschneiden.
+    static void EditMath()
+    {
+        const int w = 600, h = 400;
+        var d = new byte[w * h * 4];
+        for (int i = 0; i < d.Length; i += 4) { d[i] = d[i + 1] = d[i + 2] = 200; d[i + 3] = 255; }
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                if ((x - 390) * (x - 390) + (y - 150) * (y - 150) < 144) { int i = (y * w + x) * 4; d[i] = d[i + 1] = 40; d[i + 2] = 220; }
+        var img = Effects.Write(w, h, d, w * 4);
+        var edit = new PhotoEdit { Angle = 8 };
+        edit.AddCrop(new Rect(0.2, 0.1, 0.7, 0.7));
+        (int Count, double X, double Y) Red(BitmapSource b)
+        {
+            var (p, stride) = Effects.Read(b);
+            int n = 0; double sx = 0, sy = 0;
+            for (int y = 0; y < b.PixelHeight; y++)
+                for (int x = 0; x < b.PixelWidth; x++)
+                    if (p[y * stride + x * 4 + 2] > p[y * stride + x * 4] + 60) { n++; sx += x; sy += y; }
+            return (n, sx / Math.Max(1, n) / b.PixelWidth, sy / Math.Max(1, n) / b.PixelHeight);
+        }
+        var seen = Red(edit.Apply(img));
+        edit.AddRedEye(new(seen.X, seen.Y), 0.05, (double)w / h);
+        Check("Rote Augen treffen auch nach Drehen und Zuschneiden", seen.Count > 100 && Red(edit.Apply(img)).Count == 0);
+        var (px, _) = Effects.Read(new PhotoEdit { Angle = 12 }.Apply(img));
+        Check("Begradigen ohne leere Ecken", px[2] == 200 && px[^2] == 200);
+    }
+
+    static async Task Large(string folder)
+    {
+        var dir = Path.Combine(folder, "Gross");
+        new Library(dir).Dispose();
+        const int n = 100_000;
+        await Task.Run(() =>
+        {
+            using var c = new SqliteConnection($"Data Source={Path.Combine(dir, "fotostudio.db")};Pooling=False");
+            c.Open();
+            using var q = c.CreateCommand();
+            q.CommandText = $"""
+                INSERT INTO Roots VALUES(1, 'Q:\gibt\es\nicht', 0);
+                WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM s WHERE i < {n})
+                INSERT INTO Photos(RootId, Folder, Name, Size, MTime, Date, Width, Height, Rating, Indexed)
+                SELECT 1, 'Ordner ' || (i / 200), 'IMG_' || printf('%06d', i) || '.jpg', 4000000 + i, i, {new DateTime(2010, 1, 1).Ticks} + i * 43200000000, 4000, 3000, i % 6, 1 FROM s;
+                """;
+            q.ExecuteNonQuery();
+        });
+        var t = Stopwatch.StartNew();
+        double Lap() { var s = t.Elapsed.TotalSeconds; t.Restart(); return s; }
+        var lib = new Library(dir);
+        double load = Lap();
+        var win = new MainWindow(lib);
+        win.Show();
+        var m = win.Manager;
+        await win.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+        double show = Lap();
+        m.ModeTiles.IsChecked = true;
+        await win.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+        double tiles = Lap();
+        m.Tiles.ScrollIntoView(m.Visible[n / 2]);
+        await win.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+        double jump = Lap();
+        bool there = m.Tiles.ItemContainerGenerator.ContainerFromIndex(n / 2) is not null;
+        m.Sort.SelectedIndex = 2;
+        await win.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+        double sort = Lap();
+        m.Search.Text = "IMG_0999";
+        bool found = await Until(() => m.Visible.Count == 100);
+        double search = Lap();
+        Log.Add($"       100.000 Fotos: laden {load:0.00} s, Fenster {show:0.00} s, Miniaturen {tiles:0.00} s, Sprung {jump:0.00} s, sortieren {sort:0.00} s, suchen {search:0.00} s, Speicher {Process.GetCurrentProcess().PrivateMemorySize64 >> 20} MB");
+        Check("100.000 Fotos: Start unter 6 s", load + show < 6);
+        Check("100.000 Fotos: Miniaturen, Sprung, Sortieren je unter 1,5 s", tiles < 1.5 && jump < 1.5 && sort < 1.5 && there);
+        Check("100.000 Fotos: Suche unter 1,5 s", found && search < 1.5);
+        win.Close();
     }
 }

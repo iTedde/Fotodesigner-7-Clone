@@ -1,14 +1,16 @@
 <UserControl x:Class="FotoStudio.ManagerView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:FotoStudio"
              Background="{StaticResource MBack}" Focusable="True" PreviewKeyDown="Keys">
   <UserControl.Resources>
     <DataTemplate x:Key="PhotoTile">
-      <StackPanel Width="{Binding ElementName=Zoom, Path=Value}">
+      <StackPanel Width="{Binding ElementName=Zoom, Path=Value}" ToolTip="{Binding FullPath}">
         <Grid Height="{Binding ElementName=Zoom, Path=Value}">
           <Border BorderBrush="White" BorderThickness="2" HorizontalAlignment="Center" VerticalAlignment="Center">
-            <Image Source="{Binding Image}" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <Image Source="{Binding Thumb}" StretchDirection="DownOnly" RenderOptions.BitmapScalingMode="HighQuality"/>
           </Border>
+          <TextBlock Style="{StaticResource IcBig}" Text="&#xE768;" Foreground="White" Visibility="{Binding VideoVisibility}"/>
           <Border Background="#C0392B" Padding="4,1" VerticalAlignment="Top" HorizontalAlignment="Left" Visibility="{Binding OfflineVisibility}">
             <TextBlock Text="nicht verbunden" Foreground="White" FontSize="10"/>
           </Border>
@@ -18,13 +20,28 @@
       </StackPanel>
     </DataTemplate>
     <DataTemplate x:Key="StripTile">
-      <Grid Height="74">
+      <Grid Height="74" MinWidth="50">
         <Border BorderBrush="White" BorderThickness="2" VerticalAlignment="Center">
-          <Image Source="{Binding Image}" MaxHeight="66" RenderOptions.BitmapScalingMode="HighQuality"/>
+          <Image Source="{Binding Thumb}" MaxHeight="66" RenderOptions.BitmapScalingMode="HighQuality"/>
         </Border>
+        <TextBlock Style="{StaticResource Ic}" Text="&#xE768;" Foreground="White" Visibility="{Binding VideoVisibility}"/>
         <TextBlock Text="{Binding Stars}" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,5" Foreground="#FFD35C" FontSize="11"/>
       </Grid>
     </DataTemplate>
+    <Style x:Key="ListRow" TargetType="ListViewItem">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListViewItem">
+            <Border x:Name="B" Background="Transparent" Padding="2,4"><GridViewRowPresenter/></Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#50FFFFFF"/></Trigger>
+              <Trigger Property="IsSelected" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource Orange}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <ContextMenu x:Key="PhotoMenu" Opened="PhotoMenuOpened"/>
   </UserControl.Resources>
 
   <DockPanel>
@@ -34,20 +51,30 @@
       <CheckBox x:Name="Advanced" DockPanel.Dock="Right" Content="Erweiterter Modus" IsChecked="True" VerticalAlignment="Center" Margin="0,0,10,0" Click="AdvancedChanged"/>
       <Menu Background="Transparent" VerticalAlignment="Center">
         <MenuItem Header="_Datei">
-          <MenuItem Header="Importieren…" Click="Later"/>
-          <MenuItem Header="Drucken…" Click="Later"/>
+          <MenuItem Header="Ordner hinzufügen…" Click="AddFolder"/>
+          <MenuItem Header="Importieren…" Click="Import"/>
+          <MenuItem Header="Exportieren…" Click="Export"/>
+          <MenuItem Header="Drucken…" InputGestureText="Strg+P" Click="Print"/>
           <Separator/>
           <MenuItem Header="Beenden" Click="Exit"/>
         </MenuItem>
         <MenuItem Header="_Bearbeiten">
-          <MenuItem Header="Optimieren" Click="ToggleOptimize"/>
-          <MenuItem Header="Im Editor öffnen" Click="OpenInEditor"/>
+          <MenuItem Header="Alles auswählen" InputGestureText="Strg+A" Click="SelectAll"/>
+          <MenuItem Header="Auswahl umkehren" Click="SelectInvert"/>
+          <Separator/>
+          <MenuItem Header="Optimieren" InputGestureText="O" Click="ToggleOptimize"/>
+          <MenuItem Header="Im Editor öffnen" InputGestureText="Eingabe" Click="OpenInEditor"/>
           <MenuItem Header="Ins Album" InputGestureText="S" Click="ToAlbum"/>
+          <MenuItem Header="Löschen" InputGestureText="Entf" Click="Delete"/>
         </MenuItem>
         <MenuItem Header="Da_tenbank" x:Name="DbMenu">
-          <MenuItem Header="Ordner hinzufügen…" Click="Later"/>
-          <MenuItem Header="Ordner überwachen…" Click="Later"/>
-          <MenuItem Header="Datenbank sichern…" Click="Later"/>
+          <MenuItem Header="Ordner hinzufügen…" Click="AddFolder"/>
+          <MenuItem Header="Ordner aus der Datenbank entfernen" x:Name="RemoveRootMenu" SubmenuOpened="RemoveRootOpened"><MenuItem Header="-"/></MenuItem>
+          <MenuItem Header="Alle Ordner neu einlesen" Click="Rescan"/>
+          <Separator/>
+          <MenuItem Header="Datenbank sichern…" Click="BackupDb"/>
+          <MenuItem Header="Datenbank wiederherstellen…" Click="RestoreDb"/>
+          <MenuItem Header="Sterne und Kategorien exportieren (CSV)…" Click="ExportCsv"/>
         </MenuItem>
         <MenuItem Header="_Fenster">
           <MenuItem Header="Filmstreifen" Tag="0" Click="MenuView"/>
@@ -69,10 +96,10 @@
             <Setter Property="Height" Value="62"/>
           </Style>
         </StackPanel.Resources>
-        <Button Click="Later" Tag="Importieren"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE722;" Foreground="#1E4F86"/><TextBlock Text="Import"  HorizontalAlignment="Center"/></StackPanel></Button>
-        <Button Click="Later" Tag="Auswahl"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE762;" Foreground="#2C6B2F"/><TextBlock Text="Auswahl" HorizontalAlignment="Center"/></StackPanel></Button>
-        <Button Click="Later" Tag="Export"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xEDE1;" Foreground="#1E4F86"/><TextBlock Text="Export" HorizontalAlignment="Center"/></StackPanel></Button>
-        <Button Click="Later" Tag="Drucken"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE749;" Foreground="#2A2A2A"/><TextBlock Text="Drucken" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Click="Import" ToolTip="Fotos von Kamera, Speicherkarte oder Ordner kopieren"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE722;" Foreground="#1E4F86"/><TextBlock Text="Import"  HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Click="SelectAll" ToolTip="Alle angezeigten Fotos auswählen"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE762;" Foreground="#2C6B2F"/><TextBlock Text="Auswahl" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Click="Export" ToolTip="Ausgewählte Fotos in einen Ordner kopieren"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xEDE1;" Foreground="#1E4F86"/><TextBlock Text="Export" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Click="Print"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE749;" Foreground="#2A2A2A"/><TextBlock Text="Drucken" HorizontalAlignment="Center"/></StackPanel></Button>
         <Button Click="StartSlideshow"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE786;" Foreground="#2C6B2F"/><TextBlock Text="Diashow" HorizontalAlignment="Center"/></StackPanel></Button>
         <Button Click="OpenInEditor"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE790;" Foreground="#A34700"/><TextBlock Text="Bearbeiten" HorizontalAlignment="Center"/></StackPanel></Button>
       </StackPanel>
@@ -81,15 +108,16 @@
     <!-- Pfadleiste -->
     <DockPanel DockPanel.Dock="Top" Background="{StaticResource MBar}">
       <TextBlock Style="{StaticResource Ic}" Text="&#xE721;" Margin="10,0,4,0"/>
-      <TextBox x:Name="Search" Width="150" VerticalContentAlignment="Center" Margin="0,4" ToolTip="Suche nach Name, Ordner oder Kategorie" TextChanged="SearchChanged"/>
+      <TextBox x:Name="Search" Width="170" VerticalContentAlignment="Center" Margin="0,4" TextChanged="SearchChanged"
+               ToolTip="Sucht in allen Fotos: Name, Ordner, Kategorie, Kamera, Datum. Mehrere Wörter müssen alle passen, z. B. „Urlaub 2024“."/>
       <Button Style="{StaticResource Flat}" Click="Back" ToolTip="Zurück"><TextBlock Style="{StaticResource Ic}" Text="&#xE72B;"/></Button>
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-        <RadioButton x:Name="ModeStrip" Style="{StaticResource FlatToggle}" IsChecked="True" Tag="0" Checked="ViewMode" ToolTip="Filmstreifen"><TextBlock Style="{StaticResource Ic}" Text="&#xE8B9;"/></RadioButton>
-        <RadioButton x:Name="ModeTiles" Style="{StaticResource FlatToggle}" Tag="1" Checked="ViewMode" ToolTip="Miniaturen"><TextBlock Style="{StaticResource Ic}" Text="&#xF0E2;"/></RadioButton>
-        <RadioButton x:Name="ModeList" Style="{StaticResource FlatToggle}" Tag="2" Checked="ViewMode" ToolTip="Liste"><TextBlock Style="{StaticResource Ic}" Text="&#xE8FD;"/></RadioButton>
+        <RadioButton x:Name="ModeStrip" Style="{StaticResource FlatToggle}" IsChecked="True" Checked="ViewMode" ToolTip="Filmstreifen"><TextBlock Style="{StaticResource Ic}" Text="&#xE8B9;"/></RadioButton>
+        <RadioButton x:Name="ModeTiles" Style="{StaticResource FlatToggle}" Checked="ViewMode" ToolTip="Miniaturen"><TextBlock Style="{StaticResource Ic}" Text="&#xF0E2;"/></RadioButton>
+        <RadioButton x:Name="ModeList" Style="{StaticResource FlatToggle}" Checked="ViewMode" ToolTip="Liste"><TextBlock Style="{StaticResource Ic}" Text="&#xE8FD;"/></RadioButton>
         <TextBlock Text="Sortieren:" VerticalAlignment="Center" Margin="10,0,4,0"/>
-        <ComboBox x:Name="Sort" Width="90" VerticalAlignment="Center" SelectedIndex="0" SelectionChanged="SortChanged">
-          <ComboBoxItem>Name</ComboBoxItem><ComboBoxItem>Datum</ComboBoxItem><ComboBoxItem>Wertung</ComboBoxItem>
+        <ComboBox x:Name="Sort" Width="105" VerticalAlignment="Center" SelectedIndex="0" SelectionChanged="SortChanged">
+          <ComboBoxItem>Name</ComboBoxItem><ComboBoxItem>Datum</ComboBoxItem><ComboBoxItem>Neueste zuerst</ComboBoxItem><ComboBoxItem>Wertung</ComboBoxItem>
         </ComboBox>
         <ToggleButton x:Name="AlbumToggle" Style="{StaticResource FlatToggle}" IsChecked="True" Click="AlbumVisible" ToolTip="Album ein-/ausblenden"><TextBlock Style="{StaticResource Ic}" Text="&#xE82D;"/></ToggleButton>
       </StackPanel>
@@ -99,17 +127,17 @@
     <!-- Untere Leiste -->
     <Border DockPanel.Dock="Bottom" Background="{StaticResource MBar}" Padding="4,2">
       <DockPanel>
-        <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="ToAlbum"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Ic}" Text="&#xE82D;" Foreground="#1E4F86"/><TextBlock Text="Ins Album" Margin="6,0"/></StackPanel></Button>
+        <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="ToAlbum" ToolTip="Ausgewählte Fotos ins Album rechts legen (S)"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Ic}" Text="&#xE82D;" Foreground="#1E4F86"/><TextBlock Text="Ins Album" Margin="6,0"/></StackPanel></Button>
         <TextBlock x:Name="Status" Width="330" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="6,0"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
           <ToggleButton x:Name="OptimizeToggle" Style="{StaticResource FlatToggle}" Click="OptimizeChanged"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Ic}" Text="&#xE9E9;"/><TextBlock Text="Optimieren" Margin="6,0,0,0"/></StackPanel></ToggleButton>
-          <Button Style="{StaticResource Flat}" Tag="-90" Click="Rotate" ToolTip="Nach links drehen"><TextBlock Style="{StaticResource Ic}" Text="&#xE7AD;" RenderTransformOrigin="0.5,0.5"><TextBlock.RenderTransform><ScaleTransform ScaleX="-1"/></TextBlock.RenderTransform></TextBlock></Button>
-          <Button Style="{StaticResource Flat}" Tag="90" Click="Rotate" ToolTip="Nach rechts drehen"><TextBlock Style="{StaticResource Ic}" Text="&#xE7AD;"/></Button>
-          <Button Style="{StaticResource Flat}" Tag="Löschen (in den Papierkorb)" Click="Later" ToolTip="Löschen"><TextBlock Style="{StaticResource Ic}" Text="&#xE74D;" Foreground="#B01E10"/></Button>
+          <Button Style="{StaticResource Flat}" Tag="-90" Click="Rotate" ToolTip="Nach links drehen (nur die Anzeige, die Datei bleibt unverändert)"><TextBlock Style="{StaticResource Ic}" Text="&#xE7AD;" RenderTransformOrigin="0.5,0.5"><TextBlock.RenderTransform><ScaleTransform ScaleX="-1"/></TextBlock.RenderTransform></TextBlock></Button>
+          <Button Style="{StaticResource Flat}" Tag="90" Click="Rotate" ToolTip="Nach rechts drehen (nur die Anzeige, die Datei bleibt unverändert)"><TextBlock Style="{StaticResource Ic}" Text="&#xE7AD;"/></Button>
+          <Button Style="{StaticResource Flat}" Click="Delete" ToolTip="In den Papierkorb (Entf)"><TextBlock Style="{StaticResource Ic}" Text="&#xE74D;" Foreground="#B01E10"/></Button>
           <Button Style="{StaticResource Flat}" Click="Previous" ToolTip="Vorheriges Bild"><TextBlock Style="{StaticResource Ic}" Text="&#xE892;"/></Button>
           <Button Style="{StaticResource Flat}" Click="Next" ToolTip="Nächstes Bild"><TextBlock Style="{StaticResource Ic}" Text="&#xE893;"/></Button>
           <TextBlock Text="Größe" VerticalAlignment="Center" Margin="12,0,4,0"/>
-          <Slider x:Name="Zoom" Width="110" Minimum="70" Maximum="240" Value="130" VerticalAlignment="Center" ToolTip="Größe der Miniaturen"/>
+          <Slider x:Name="Zoom" Width="110" Minimum="80" Maximum="300" Value="130" VerticalAlignment="Center" ToolTip="Größe der Miniaturen"/>
           <StackPanel x:Name="StarBar" Orientation="Horizontal" Margin="12,0,0,0"/>
         </StackPanel>
       </DockPanel>
@@ -127,28 +155,50 @@
       <!-- Reiter links: Kopf und Inhalt immer abwechselnd -->
       <Grid x:Name="Accordion" Margin="2">
         <ToggleButton Style="{StaticResource AccHeader}" Content="Ordner"/>
-        <TreeView x:Name="FolderTree" Background="{StaticResource MPanel}" SelectedItemChanged="TreePicked"/>
+        <DockPanel Background="{StaticResource MPanel}">
+          <Button x:Name="IncludeButton" DockPanel.Dock="Bottom" Content="In die Datenbank aufnehmen" Padding="6" Margin="4" Click="IncludeFolder" Visibility="Collapsed"/>
+          <TreeView x:Name="FolderTree" Background="Transparent" BorderThickness="0" SelectedItemChanged="FolderTreePicked" TreeViewItem.Expanded="FolderExpanded"/>
+        </DockPanel>
         <ToggleButton Style="{StaticResource AccHeader}" Content="Fotos &amp; Videos" x:Name="PhotosHeader"/>
-        <ListBox x:Name="FolderList" Background="{StaticResource MPanel}" SelectionChanged="FolderPicked" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-          <ListBox.ItemTemplate>
-            <DataTemplate>
-              <DockPanel Margin="2,3">
-                <Border Background="#E9B949" Padding="4,7,4,4" CornerRadius="2" Margin="0,0,8,0"><Image Source="{Binding Cover}" Width="42" Height="30" Stretch="UniformToFill"/></Border>
-                <StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding Name}" FontWeight="SemiBold"/><TextBlock Text="{Binding Info}" FontSize="11"/></StackPanel>
-              </DockPanel>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
-        <ToggleButton Style="{StaticResource AccHeader}" Content="Kalender"/>
+        <DockPanel Background="{StaticResource MPanel}">
+          <Button DockPanel.Dock="Bottom" Content="Ordner hinzufügen…" Padding="6" Margin="4" Click="AddFolder"/>
+          <ListBox x:Name="FolderList" Background="Transparent" BorderThickness="0" SelectionChanged="FolderPicked" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemContainerStyle="{StaticResource PhotoItem}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <DockPanel ToolTip="{Binding Path}">
+                  <Border Background="#E9B949" Padding="4,7,4,4" CornerRadius="2" Margin="0,0,8,0"><Image Source="{Binding Cover.Thumb}" Width="42" Height="30" Stretch="UniformToFill"/></Border>
+                  <StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Info}" FontSize="11"/></StackPanel>
+                </DockPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+        <ToggleButton Style="{StaticResource AccHeader}" Content="Kalender" x:Name="CalendarHeader"/>
         <TreeView x:Name="CalendarTree" Background="{StaticResource MPanel}" SelectedItemChanged="TreePicked"/>
         <ToggleButton Style="{StaticResource AccHeader}" Content="Kategorien" x:Name="CategoryHeader"/>
-        <TreeView x:Name="CategoryTree" Background="{StaticResource MPanel}" SelectedItemChanged="TreePicked"/>
+        <DockPanel Background="{StaticResource MPanel}">
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4,2">
+            <Button Style="{StaticResource Flat}" Click="NewCategory" ToolTip="Neue Kategorie"><TextBlock Style="{StaticResource Ic}" Text="&#xE710;"/></Button>
+            <Button Style="{StaticResource Flat}" Click="RenameCategory" ToolTip="Umbenennen"><TextBlock Style="{StaticResource Ic}" Text="&#xE70F;"/></Button>
+            <Button Style="{StaticResource Flat}" Click="DeleteCategory" ToolTip="Kategorie löschen (Fotos bleiben)"><TextBlock Style="{StaticResource Ic}" Text="&#xE74D;" Foreground="#B01E10"/></Button>
+            <Button Style="{StaticResource Flat}" Click="AssignCategory" ToolTip="Ausgewählte Fotos dieser Kategorie zuordnen"><TextBlock Style="{StaticResource Ic}" Text="&#xE8EC;" Foreground="#1E4F86"/></Button>
+          </StackPanel>
+          <TextBlock DockPanel.Dock="Bottom" Text="Tipp: Fotos auf eine Kategorie ziehen" FontSize="11" Margin="6,4" TextWrapping="Wrap"/>
+          <TreeView x:Name="CategoryTree" Background="Transparent" BorderThickness="0" SelectedItemChanged="TreePicked" AllowDrop="True" DragOver="CategoryDragOver" Drop="CategoryDrop"/>
+        </DockPanel>
         <ToggleButton Style="{StaticResource AccHeader}" Content="Datenbank" x:Name="DbHeader"/>
         <TreeView x:Name="DbTree" Background="{StaticResource MPanel}" SelectedItemChanged="TreePicked"/>
-        <ToggleButton Style="{StaticResource AccHeader}" Content="Alben"/>
-        <TreeView x:Name="AlbumTree" Background="{StaticResource MPanel}" SelectedItemChanged="TreePicked"/>
+        <ToggleButton Style="{StaticResource AccHeader}" Content="Alben" x:Name="AlbumsHeader"/>
+        <DockPanel Background="{StaticResource MPanel}">
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4,2">
+            <Button Style="{StaticResource Flat}" Click="NewAlbum" ToolTip="Neues Album"><TextBlock Style="{StaticResource Ic}" Text="&#xE710;"/></Button>
+            <Button Style="{StaticResource Flat}" Click="RenameAlbum" ToolTip="Umbenennen"><TextBlock Style="{StaticResource Ic}" Text="&#xE70F;"/></Button>
+            <Button Style="{StaticResource Flat}" Click="DeleteAlbum" ToolTip="Album löschen (Fotos bleiben)"><TextBlock Style="{StaticResource Ic}" Text="&#xE74D;" Foreground="#B01E10"/></Button>
+          </StackPanel>
+          <TreeView x:Name="AlbumTree" Background="Transparent" BorderThickness="0" SelectedItemChanged="TreePicked"/>
+        </DockPanel>
         <ToggleButton Style="{StaticResource AccHeader}" Content="Dateiinformation" x:Name="InfoHeader"/>
-        <Border Background="{StaticResource MPanel}" Padding="8"><TextBlock x:Name="InfoText" TextWrapping="Wrap" LineHeight="20"/></Border>
+        <ScrollViewer Background="{StaticResource MPanel}" Padding="8" VerticalScrollBarVisibility="Auto"><TextBlock x:Name="InfoText" TextWrapping="Wrap" LineHeight="20"/></ScrollViewer>
         <ToggleButton Style="{StaticResource AccHeader}" Content="Vorschau"/>
         <Border Background="{StaticResource MPanel}" Padding="8"><Image x:Name="SmallPreview" VerticalAlignment="Top"/></Border>
       </Grid>
@@ -157,16 +207,18 @@
       <Border x:Name="OptimizePanel" Background="{StaticResource MPanel}" Margin="4" Padding="10" Visibility="Collapsed">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel>
-            <TextBlock Text="Foto optimieren" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
-            <TextBlock Text="Das Original bleibt unverändert." TextWrapping="Wrap" Margin="0,0,0,8"/>
+            <TextBlock Text="Foto optimieren" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
+            <TextBlock Text="Das Original bleibt unverändert. Gespeichert wird eine neue Datei daneben." TextWrapping="Wrap" Margin="0,0,0,8"/>
             <Button Content="Automatisch verbessern" Padding="6" Click="AutoOptimize"/>
-            <TextBlock Text="Helligkeit" Margin="0,12,0,2"/><Slider x:Name="OBright" Minimum="-100" Maximum="100" ValueChanged="OptimizeSlider"/>
-            <TextBlock Text="Kontrast" Margin="0,8,0,2"/><Slider x:Name="OContrast" Minimum="-100" Maximum="100" ValueChanged="OptimizeSlider"/>
-            <TextBlock Text="Farbsättigung" Margin="0,8,0,2"/><Slider x:Name="OSat" Minimum="-100" Maximum="100" ValueChanged="OptimizeSlider"/>
-            <Button Content="Rote Augen" Tag="Rote Augen" Padding="6" Margin="0,14,0,0" Click="Later"/>
-            <Button Content="Zuschneiden" Tag="Zuschneiden" Padding="6" Margin="0,4,0,0" Click="Later"/>
-            <Button Content="Horizont ausrichten" Tag="Horizont ausrichten" Padding="6" Margin="0,4,0,0" Click="Later"/>
-            <Button Content="Zurücksetzen" Padding="6" Margin="0,14,0,0" Click="ResetOptimize"/>
+            <TextBlock Text="Helligkeit" Margin="0,10,0,2"/><Slider x:Name="OBright" Minimum="-100" Maximum="100" ValueChanged="OptimizeSlider"/>
+            <TextBlock Text="Kontrast" Margin="0,6,0,2"/><Slider x:Name="OContrast" Minimum="-100" Maximum="100" ValueChanged="OptimizeSlider"/>
+            <TextBlock Text="Farbsättigung" Margin="0,6,0,2"/><Slider x:Name="OSat" Minimum="-100" Maximum="100" ValueChanged="OptimizeSlider"/>
+            <TextBlock x:Name="AngleText" Text="Horizont ausrichten: 0,0°" Margin="0,6,0,2"/><Slider x:Name="OAngle" Minimum="-15" Maximum="15" ValueChanged="OptimizeSlider"/>
+            <ToggleButton x:Name="CropToggle" Content="Zuschneiden" Padding="6" Margin="0,12,0,0" Click="ToolToggled" ToolTip="Einschalten und im Bild ein Rechteck aufziehen"/>
+            <ToggleButton x:Name="RedEyeToggle" Content="Rote Augen" Padding="6" Margin="0,4,0,0" Click="ToolToggled" ToolTip="Einschalten und einen Kreis von der Augenmitte aus aufziehen"/>
+            <TextBlock x:Name="OptimizeHint" TextWrapping="Wrap" Margin="0,6,0,0" FontSize="11"/>
+            <Button Content="Zurücksetzen" Padding="6" Margin="0,12,0,0" Click="ResetOptimize"/>
+            <Button x:Name="SaveEditButton" Content="Als neue Datei speichern" FontWeight="SemiBold" Padding="6" Margin="0,4,0,0" Click="SaveOptimized"/>
             <Button Content="Im Editor öffnen" Padding="6" Margin="0,4,0,0" Click="OpenInEditor"/>
           </StackPanel>
         </ScrollViewer>
@@ -178,40 +230,55 @@
       <DockPanel Grid.Column="2" Margin="2">
         <Border DockPanel.Dock="Top" Background="{StaticResource MBar}" CornerRadius="3" Padding="10,5" Margin="0,1,0,3">
           <DockPanel>
-            <TextBlock Style="{StaticResource Ic}" FontSize="26" Text="&#xE8B7;" Foreground="#A36A00" Margin="0,0,10,0"/>
+            <TextBlock Style="{StaticResource Ic}" FontSize="26" Text="&#xE8B7;" Foreground="#7A4F00" Margin="0,0,10,0"/>
             <StackPanel><TextBlock x:Name="ViewTitle" FontWeight="Bold" FontSize="13"/><TextBlock x:Name="ViewInfo" FontSize="11"/></StackPanel>
           </DockPanel>
         </Border>
         <Grid>
-          <DockPanel x:Name="StripView">
+          <DockPanel x:Name="StripView" PreviewMouseWheel="WheelMove">
             <ListBox x:Name="Strip" DockPanel.Dock="Bottom" Height="108" Background="{StaticResource MBack}" BorderThickness="0" Foreground="White"
                      ItemTemplate="{StaticResource StripTile}" ItemContainerStyle="{StaticResource PhotoItem}" IsSynchronizedWithCurrentItem="True"
-                     SelectionMode="Extended" ScrollViewer.VerticalScrollBarVisibility="Disabled" MouseDoubleClick="ItemDoubleClick">
+                     SelectionMode="Extended" ScrollViewer.VerticalScrollBarVisibility="Disabled" MouseDoubleClick="ItemDoubleClick"
+                     VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling" ContextMenu="{StaticResource PhotoMenu}"
+                     PreviewMouseLeftButtonDown="DragDown" PreviewMouseMove="DragMove" PreviewMouseLeftButtonUp="DragUp" SelectionChanged="SelectionInfo">
               <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
             </ListBox>
-            <Border Background="#6B6B6B" MouseLeftButtonDown="BigClick">
+            <Border Background="#6B6B6B">
               <Grid>
-                <Image x:Name="Big" Margin="6" RenderOptions.BitmapScalingMode="HighQuality"/>
-                <Border x:Name="OfflineNote" Background="#C0392B" Padding="10,5" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="14">
+                <Image x:Name="Big" Margin="6" RenderOptions.BitmapScalingMode="HighQuality" MouseLeftButtonDown="BigDown" MouseMove="BigMove" MouseLeftButtonUp="BigUp" ContextMenu="{StaticResource PhotoMenu}"/>
+                <Canvas x:Name="BigOverlay" IsHitTestVisible="False" ClipToBounds="True">
+                  <Rectangle x:Name="CropRect" Stroke="White" StrokeThickness="2" StrokeDashArray="4 3" Fill="#30FFFFFF" Visibility="Collapsed"/>
+                  <Ellipse x:Name="EyeCircle" Stroke="#FF4040" StrokeThickness="2" Visibility="Collapsed"/>
+                </Canvas>
+                <TextBlock x:Name="PlayMark" Style="{StaticResource Ic}" FontSize="72" Text="&#xE768;" Foreground="White" Visibility="Collapsed" IsHitTestVisible="False"/>
+                <Border x:Name="OfflineNote" Background="#C0392B" Padding="10,5" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="14" Visibility="Collapsed">
                   <TextBlock Foreground="White" Text="Platte nicht verbunden – nur Vorschau verfügbar"/>
                 </Border>
+                <StackPanel x:Name="Welcome" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
+                  <TextBlock Text="Noch keine Fotos in der Datenbank" Foreground="White" FontSize="22" HorizontalAlignment="Center"/>
+                  <TextBlock Text="Wähle den Ordner mit deinen Fotos. Unterordner werden mit eingelesen, die Dateien bleiben, wo sie sind." Foreground="White" TextWrapping="Wrap" MaxWidth="420" TextAlignment="Center" Margin="0,10"/>
+                  <Button Content="Ordner hinzufügen…" FontSize="15" Padding="18,8" HorizontalAlignment="Center" Click="AddFolder"/>
+                </StackPanel>
               </Grid>
             </Border>
           </DockPanel>
           <ListBox x:Name="Tiles" Visibility="Collapsed" Background="{StaticResource MPanel}" ItemTemplate="{StaticResource PhotoTile}"
                    ItemContainerStyle="{StaticResource PhotoItem}" IsSynchronizedWithCurrentItem="True" SelectionMode="Extended"
-                   ScrollViewer.HorizontalScrollBarVisibility="Disabled" MouseDoubleClick="ItemDoubleClick">
-            <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled" MouseDoubleClick="ItemDoubleClick" ContextMenu="{StaticResource PhotoMenu}"
+                   PreviewMouseLeftButtonDown="DragDown" PreviewMouseMove="DragMove" PreviewMouseLeftButtonUp="DragUp" SelectionChanged="SelectionInfo">
+            <ListBox.ItemsPanel><ItemsPanelTemplate><l:TilePanel TileSize="{Binding ElementName=Zoom, Path=Value}"/></ItemsPanelTemplate></ListBox.ItemsPanel>
           </ListBox>
-          <ListView x:Name="Details" Visibility="Collapsed" Background="{StaticResource MPanel}" IsSynchronizedWithCurrentItem="True" SelectionMode="Extended" MouseDoubleClick="ItemDoubleClick">
+          <ListView x:Name="Details" Visibility="Collapsed" Background="{StaticResource MPanel}" IsSynchronizedWithCurrentItem="True" SelectionMode="Extended"
+                    MouseDoubleClick="ItemDoubleClick" ItemContainerStyle="{StaticResource ListRow}" ContextMenu="{StaticResource PhotoMenu}"
+                    PreviewMouseLeftButtonDown="DragDown" PreviewMouseMove="DragMove" PreviewMouseLeftButtonUp="DragUp" SelectionChanged="SelectionInfo">
             <ListView.View>
               <GridView>
-                <GridViewColumn Header="Name" Width="130" DisplayMemberBinding="{Binding Name}"/>
+                <GridViewColumn Header="Name" Width="150" DisplayMemberBinding="{Binding Name}"/>
                 <GridViewColumn Header="Aufgenommen" Width="120" DisplayMemberBinding="{Binding Date, StringFormat=dd.MM.yyyy HH:mm}"/>
-                <GridViewColumn Header="Größe" Width="90" DisplayMemberBinding="{Binding Dimensions}"/>
-                <GridViewColumn Header="Wertung" Width="80" DisplayMemberBinding="{Binding Stars}"/>
-                <GridViewColumn Header="Kategorie" Width="130" DisplayMemberBinding="{Binding Category}"/>
-                <GridViewColumn Header="Ordner" Width="130" DisplayMemberBinding="{Binding Folder}"/>
+                <GridViewColumn Header="Abmessungen" Width="95" DisplayMemberBinding="{Binding Dimensions}"/>
+                <GridViewColumn Header="Wertung" Width="75" DisplayMemberBinding="{Binding Stars}"/>
+                <GridViewColumn Header="Kategorien" Width="140" DisplayMemberBinding="{Binding CategoryText}"/>
+                <GridViewColumn Header="Ordner" Width="220" DisplayMemberBinding="{Binding Folder}"/>
               </GridView>
             </ListView.View>
           </ListView>
@@ -222,12 +289,15 @@
 
       <!-- Album rechts -->
       <DockPanel Grid.Column="4" Margin="2">
-        <Border DockPanel.Dock="Top" Background="{StaticResource MBar}" CornerRadius="3" Padding="10,5" Margin="0,1,0,3">
-          <StackPanel><TextBlock Text="Album: Meine Besten" FontWeight="Bold" FontSize="13"/><TextBlock x:Name="AlbumInfo" FontSize="11"/></StackPanel>
+        <Border DockPanel.Dock="Top" Background="{StaticResource MBar}" CornerRadius="3" Padding="6,5" Margin="0,1,0,3">
+          <StackPanel><ComboBox x:Name="AlbumBox" DisplayMemberPath="Name" FontWeight="Bold" SelectionChanged="AlbumPicked" ToolTip="Aktuelles Album"/><TextBlock x:Name="AlbumInfo" FontSize="11" Margin="4,3,0,0"/></StackPanel>
         </Border>
-        <ListBox x:Name="AlbumList" Background="{StaticResource MPanel}" ItemContainerStyle="{StaticResource PhotoItem}" HorizontalContentAlignment="Center" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <Button DockPanel.Dock="Bottom" Content="Aus Album entfernen" Padding="4" Margin="0,3,0,0" Click="RemoveFromAlbum" ToolTip="Entfernt nur den Eintrag, das Foto bleibt"/>
+        <ListBox x:Name="AlbumList" Background="{StaticResource MPanel}" ItemContainerStyle="{StaticResource PhotoItem}" HorizontalContentAlignment="Center" SelectionMode="Extended"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" AllowDrop="True" DragOver="AlbumDragOver" Drop="AlbumDrop"
+                 PreviewMouseLeftButtonDown="DragDown" PreviewMouseMove="DragMove" PreviewMouseLeftButtonUp="DragUp">
           <ListBox.ItemTemplate>
-            <DataTemplate><Border BorderBrush="White" BorderThickness="2" HorizontalAlignment="Center"><Image Source="{Binding Image}" MaxHeight="90" MaxWidth="120"/></Border></DataTemplate>
+            <DataTemplate><Border BorderBrush="White" BorderThickness="2" HorizontalAlignment="Center" Background="#999999" MinHeight="40" MinWidth="60"><Image Source="{Binding Thumb}" MaxHeight="90" MaxWidth="120"/></Border></DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
       </DockPanel>

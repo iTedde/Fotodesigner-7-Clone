@@ -74,11 +74,11 @@
           <RadioButton x:Name="ShowEffects" Style="{StaticResource ToolToggle}" GroupName="strip" Checked="StripMode" ToolTip="Effekte"><TextBlock Text="FX" FontWeight="Bold" FontStyle="Italic"/></RadioButton>
         </StackPanel>
         <ListBox x:Name="StripList" Background="#E0DADA" BorderThickness="0" SelectionChanged="StripPicked" ScrollViewer.VerticalScrollBarVisibility="Disabled">
-          <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+          <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
           <ListBox.ItemTemplate>
             <DataTemplate>
               <StackPanel Width="112">
-                <Image Source="{Binding Image}" Height="76" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <Image Source="{Binding Thumb}" Height="76" RenderOptions.BitmapScalingMode="HighQuality"/>
                 <TextBlock Text="{Binding Name}" HorizontalAlignment="Center" FontSize="11" Foreground="Black"/>
               </StackPanel>
             </DataTemplate>
