@@ -64,6 +64,7 @@
           <Separator/>
           <MenuItem Header="Optimieren" InputGestureText="O" Click="ToggleOptimize"/>
           <MenuItem Header="Im Editor öffnen" InputGestureText="Eingabe" Click="OpenInEditor"/>
+          <MenuItem Header="Stapelverarbeitung…" Click="OpenBatch"/>
           <MenuItem Header="Ins Album" InputGestureText="S" Click="ToAlbum"/>
           <MenuItem Header="Löschen" InputGestureText="Entf" Click="Delete"/>
         </MenuItem>

@@ -869,6 +869,17 @@ public partial class ManagerView : UserControl
         if (sel.Count > 0) new ExportWindow(sel) { Owner = Win }.ShowDialog();
     }
 
+    async void OpenBatch(object s, RoutedEventArgs e)
+    {
+        var chosen = Selected().ToHashSet();
+        if (chosen.Count == 0) { Status.Text = "Bitte zuerst Fotos auswählen (Strg+A wählt alle)"; return; }
+        // Nummern folgen der angezeigten Reihenfolge, nicht der des Anklickens.
+        var w = new BatchWindow(Visible.Where(chosen.Contains).ToList()) { Owner = Win };
+        w.ShowDialog();
+        foreach (var root in w.Results.Select(f => _lib.RootOf(System.IO.Path.GetDirectoryName(f)!)).OfType<Root>().Distinct().ToList()) await _lib.ScanAsync(root);
+        if (w.Results.Count > 0) Status.Text = $"Stapelverarbeitung: {w.Results.Count:N0} neue Dateien";
+    }
+
     void Print(object s, RoutedEventArgs e)
     {
         var sel = Selected().Where(p => !p.IsVideo && p.Root.Online).ToList();
@@ -919,6 +930,7 @@ public partial class ManagerView : UserControl
         menu.Items.Add(stars);
         Add("Ins Album", ToAlbum);
         menu.Items.Add(new Separator());
+        Add("Stapelverarbeitung…", OpenBatch);
         Add("Exportieren…", Export);
         Add("Drucken…", Print);
         Add("Löschen", Delete);

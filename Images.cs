@@ -133,7 +133,7 @@ public static class Images
         if (meta is null)
         {
             meta = new BitmapMetadata("jpg");
-            if (taken is { } t) meta.DateTaken = t.ToString(System.Globalization.CultureInfo.CurrentCulture);
+            if (taken is { } t) meta.SetQuery("/app1/ifd/exif/{ushort=36867}", t.ToString("yyyy:MM:dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture));
         }
         try { Write(meta); }
         catch (Exception e) when (e is not IOException) { Write(null); } // beschädigte Metadaten: Bild geht vor
@@ -141,12 +141,30 @@ public static class Images
         void Write(BitmapMetadata? m)
         {
             var enc = new JpegBitmapEncoder { QualityLevel = quality };
-            enc.Frames.Add(BitmapFrame.Create(new FormatConvertedBitmap(img, PixelFormats.Bgr24, null, 0), null, m, null));
+            enc.Frames.Add(BitmapFrame.Create(new FormatConvertedBitmap(OnWhite(img), PixelFormats.Bgr24, null, 0), null, m, null));
             using var mem = new MemoryStream();
             enc.Save(mem);
             using var f = new FileStream(target, FileMode.CreateNew);
             mem.WriteTo(f);
         }
+    }
+
+    // JPG kennt keine Transparenz.
+    static BitmapSource OnWhite(BitmapSource img)
+    {
+        var f = img.Format;
+        if (f != PixelFormats.Bgra32 && f != PixelFormats.Pbgra32 && f != PixelFormats.Rgba64 && f != PixelFormats.Prgba64 && f.BitsPerPixel > 8) return img;
+        var (d, stride) = Effects.Read(img);
+        bool any = false;
+        for (int i = 0; i < d.Length; i += 4)
+        {
+            int a = d[i + 3];
+            if (a == 255) continue;
+            any = true;
+            for (int c = i; c < i + 3; c++) d[c] = (byte)((d[c] * a + 255 * (255 - a) + 127) / 255);
+            d[i + 3] = 255;
+        }
+        return any ? Effects.Write(img.PixelWidth, img.PixelHeight, d, stride) : img;
     }
 
     public static void SavePng(BitmapSource img, string target)

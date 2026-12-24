@@ -189,12 +189,7 @@ public partial class EditorView : UserControl
 
     async void OneClick(object s, RoutedEventArgs e) => await OneClick();
 
-    public Task OneClick() => Filter("1 Klick", img =>
-    {
-        var auto = new PhotoEdit();
-        auto.Auto(img);
-        return Effects.Sharpen(auto.Apply(img), 25);
-    });
+    public Task OneClick() => Filter("1 Klick", Batch.Improve);
 
     BitmapSource? _small;
     byte[]? _smallMask;

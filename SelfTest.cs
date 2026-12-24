@@ -55,6 +55,7 @@ static class SelfTest
             if (part is "" or "alltag") await Everyday(folder);
             if (part is "" or "editor") await EditorPart(folder);
             if (part is "" or "gross") await Large(folder);
+            if (part is "" or "stapel") await BatchPart(folder);
             if (part is "" or "doppelt") await DuplicatePart(folder);
             Log.Add($"       Dauer {t.Elapsed.TotalSeconds:0} s");
         }
@@ -470,6 +471,73 @@ static class SelfTest
         Check("Original am Ende unverändert", Hash(file) == original);
         ed.Doc.Dirty = false;
         win.Close();
+    }
+
+    static async Task BatchPart(string folder)
+    {
+        string pics = Path.Combine(folder, "Stapel"), output = Path.Combine(folder, "Ausgabe");
+        for (int i = 0; i < 5; i++) Demo.WriteJpeg(Path.Combine(pics, $"S_{i}.jpg"), i, new DateTime(2025, 8, 1, 14, 30, 0).AddDays(i));
+        Demo.WriteJpeg(Path.Combine(pics, "Hoch.jpg"), 8, new DateTime(2025, 8, 9), orientation: 6);
+        var clear = new byte[60 * 40 * 4];
+        for (int i = 0; i < clear.Length / 2; i += 4) { clear[i + 2] = 200; clear[i + 3] = 255; } // oben rot, unten durchsichtig
+        SavePng(Effects.Write(60, 40, clear, 240), Path.Combine(pics, "Logo.png"));
+        File.WriteAllBytes(Path.Combine(pics, "Film.mp4"), [1, 2, 3, 4]);
+        File.WriteAllText(Path.Combine(pics, "kaputt.jpg"), "kein Bild");
+        var before = Directory.GetFiles(pics).ToDictionary(f => f, Hash);
+        var lib = new Library(Path.Combine(folder, "DatenStapel"));
+        var win = new MainWindow(lib);
+        win.Show();
+        await lib.StartAsync();
+        await lib.AddRootAsync(pics);
+        await Until(() => lib.Photos.All(p => p.Indexed));
+        Photo P(string name) => lib.Photos.Single(p => p.Name == name);
+        Task<(List<string> Done, List<string> Errors)> Go(BatchOptions o, params string[] names) => Task.Run(() => Batch.Run(Batch.Plan(names.Select(P).ToList(), o), o, null, default));
+
+        var (done, errors) = await Go(new() { MaxPx = 300, Auto = true, Pattern = "Sommer_[Nr]", Start = 9, Folder = output }, "S_2.jpg", "S_0.jpg", "Hoch.jpg");
+        Check($"Stapel: Nummern in Reihenfolge ({string.Join(",", done.Select(Path.GetFileName).Order())})", errors.Count == 0 && done.Select(Path.GetFileName).Order().SequenceEqual(["Sommer_009.jpg", "Sommer_010.jpg", "Sommer_011.jpg"])
+            && Images.ReadInfo(Path.Combine(output, "Sommer_009.jpg")).Taken == P("S_2.jpg").Date);
+        Check("Stapel: verkleinert, Hochkant bleibt hochkant", Images.ReadInfo(Path.Combine(output, "Sommer_010.jpg")) is { Width: 300, Height: 200 } && Images.ReadInfo(Path.Combine(output, "Sommer_011.jpg")) is { Width: 200, Height: 300 });
+        (done, _) = await Go(new() { Pattern = "[Datum]_[Zeit]_[Name]", Folder = output }, "S_1.jpg", "Film.mp4");
+        Check("Stapel: reines Umbenennen kopiert ohne Qualitätsverlust, auch Videos", Hash(Path.Combine(output, "2025-08-02_14-30-00_S_1.jpg")) == Hash(Path.Combine(pics, "S_1.jpg")) && done.Any(f => f.EndsWith("_Film.mp4")));
+        (done, _) = await Go(new() { Pattern = "[Name]", Format = BatchFormat.Jpeg }, "S_3.jpg", "S_3.jpg", "Logo.png");
+        Check($"Stapel: gleicher Name neben dem Original überschreibt nichts ({string.Join(",", done.Select(Path.GetFileName).Order())})", done.Select(Path.GetFileName).Order().SequenceEqual(["Logo.jpg", "S_3_2.jpg", "S_3_3.jpg"]));
+        Check("Stapel: Datum bleibt auch beim Umwandeln von PNG", Images.ReadInfo(Path.Combine(pics, "Logo.jpg")).Taken is { } when && Math.Abs((when - P("Logo.png").Date).TotalSeconds) < 1.5);
+        var logo = Effects.Read(Images.Load(Path.Combine(pics, "Logo.jpg"), 0)).Data;
+        Check("Stapel: durchsichtige Flächen werden im JPG weiß", logo[^4] > 245 && logo[^3] > 245 && logo[^2] > 245 && logo[2] > 150 && logo[0] < 60);
+        (done, _) = await Go(new() { Effect = Effects.All.First(f => f.Name == "Schwarzweiß"), Format = BatchFormat.Png, Folder = output, Pattern = "a:b\\c*[Name]" }, "S_4.jpg");
+        var grey = Effects.Read(Images.Load(done.Single(), 0)).Data;
+        Check($"Stapel: Effekt als PNG, unerlaubte Zeichen ersetzt ({Path.GetFileName(done[0])})", Path.GetFileName(done[0]) == "a_b_c_S_4.png" && grey[4000] == grey[4001] && grey[4001] == grey[4002]);
+        lib.Rotate([P("S_0.jpg")], 90);
+        (done, errors) = await Go(new() { Folder = output }, "S_0.jpg", "kaputt.jpg");
+        Check($"Stapel: angezeigte Drehung übernommen; kopiert auch Unlesbares ohne Änderung", Images.ReadInfo(Path.Combine(output, "S_0_bearbeitet.jpg")) is { Width: 600, Height: 900 } && errors.Count == 0);
+        (done, errors) = await Go(new() { Folder = output, Auto = true }, "kaputt.jpg", "S_1.jpg");
+        Check($"Stapel: defekte Datei wird gemeldet, der Rest läuft weiter ({string.Join(";", errors)})", errors.Count == 1 && done.Count == 1);
+        var stop = new CancellationTokenSource(); stop.Cancel();
+        int count = Directory.GetFiles(output).Length;
+        var plan = Batch.Plan(lib.Photos, new() { Folder = output });
+        await Task.Run(() => Batch.Run(plan, new() { Folder = output }, null, stop.Token));
+        Check("Stapel: Abbrechen hinterlässt keine Reste", Directory.GetFiles(output).Length == count && Directory.GetFiles(folder, "*.kopie", SearchOption.AllDirectories).Length == 0);
+
+        var w = new BatchWindow([P("S_2.jpg"), P("S_1.jpg"), P("Film.mp4"), P("Hoch.jpg")]);
+        w.Show();
+        w.ChooseForTest(auto: true, effect: 2, size: 3, target: Path.Combine(folder, "Fenster"), pattern: "Fest_[Nr]");
+        await w.PreviewAsync();
+        await Shot((FrameworkElement)w.Content, Path.Combine(folder, "stapel.png"));
+        await w.RunAsync();
+        Check($"Stapel: Fenster ({w.Info})", w.Results.Count == 4 && File.Exists(Path.Combine(folder, "Fenster", "Fest_003.mp4")));
+        w.Close();
+        Check("Stapel: Originale unverändert", before.All(b => Hash(b.Key) == b.Value));
+        win.Close();
+
+        // Kleine Leistungsprobe mit 12 Megapixeln
+        var bigFile = Path.Combine(folder, "gross.jpg");
+        Demo.WriteJpeg(bigFile, 3, DateTime.Now, w: 4000, h: 3000);
+        var root = new Root { Path = folder, Online = true };
+        var bigs = Enumerable.Range(0, 6).Select(_ => Photo.FromFile(root, new FileInfo(bigFile))).ToList();
+        async Task<double> Time(BatchOptions o) { var t = Stopwatch.StartNew(); await Task.Run(() => Batch.Run(Batch.Plan(bigs, o), o, null, default)); return t.Elapsed.TotalSeconds / 6; }
+        double full = await Time(new() { Auto = true, Folder = output }), small = await Time(new() { Auto = true, MaxPx = 1920, Folder = output });
+        Log.Add($"       Je Foto mit 12 Megapixeln: volle Größe {full:0.00} s, auf 1920 Pixel {small:0.00} s, Speicher höchstens {Process.GetCurrentProcess().PeakWorkingSet64 >> 20} MB");
+        Check("Stapel: unter 3 s je Foto", full < 3 && small < 3);
     }
 
     static async Task DuplicatePart(string folder)
