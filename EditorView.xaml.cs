@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
@@ -17,6 +17,7 @@ namespace FotoStudio;
 
 public partial class EditorView : UserControl
 {
+    record ArtItem(string Name, BitmapSource Thumb, ArtFilter Filter);
     record StripItem(string Name, BitmapSource Thumb, Effect Effect);
     /// <summary>Zeile der Ebenenliste; Id leer = Hintergrund.</summary>
     record LayerRow(Guid Id, string Title, bool Visible, bool CanHide);
@@ -257,8 +258,39 @@ public partial class EditorView : UserControl
 
     public void OpenAdjustPanel()
     {
-        if (AdjustPanel.IsVisible) return;
+        if (AdjustPanel.Visibility == Visibility.Visible) return;
+        ABright.Value = AContrast.Value = ASat.Value = ASharp.Value = 0;
+        AdjustScope.Text = OpenPanel(AdjustPanel);
+    }
+
+    void OpenArt(object s, RoutedEventArgs e) => OpenArtPanel();
+
+    public void OpenArtPanel()
+    {
+        if (_busy || ArtPanel.Visibility == Visibility.Visible) return;
+        ArtScope.Text = OpenPanel(ArtPanel);
+        var thumb = Shrink(_small!, 220.0 / Math.Max(_small!.PixelWidth, _small.PixelHeight));
+        ArtList.ItemsSource = Art.All.Select(a => new ArtItem(a.Name, a.Apply(thumb), a)).ToList();
+        ArtCoarse.Value = 50;
+        ArtStrength.Value = 100;
+        ArtList.SelectedIndex = 0; // zeigt gleich, was passiert
+    }
+
+    void ArtPicked(object s, SelectionChangedEventArgs e) 
+    {
+        if (!PanelOpen) return;
+        if (ArtList.SelectedItem is null) ArtList.SelectedItem = e.RemovedItems[0]; // Strg + Klick darf nicht abwählen
+        else ShowAdjustPreview();
+    }
+
+    bool PanelOpen => AdjustPanel.Visibility == Visibility.Visible || ArtPanel.Visibility == Visibility.Visible;
+
+    /// <summary>Zeigt eine Aufgabe links anstelle der Werkzeuge und bereitet die verkleinerte Vorschau vor; liefert den Hinweis zum Wirkungsbereich.</summary>
+    string OpenPanel(Border panel)
+    {
         EndTextEdit();
+        CloseAdjust();
+        ClearMarks();
         double k = Math.Min(1, 1400.0 / Math.Max(_doc.W, _doc.H));
         _small = Shrink(_doc.ToBitmap(), k);
         _smallMask = null;
@@ -268,10 +300,9 @@ public partial class EditorView : UserControl
             _smallMask = new byte[w * h];
             for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) _smallMask[y * w + x] = m[(int)((long)y * _doc.H / h) * _doc.W + (int)((long)x * _doc.W / w)];
         }
-        ABright.Value = AContrast.Value = ASat.Value = ASharp.Value = 0;
-        AdjustScope.Text = Easy ? "" : _doc.Mask is null ? "Wirkt auf das ganze Bild. Mit „Auswahl“ oder „Zauberstab“ kannst du es vorher eingrenzen." : "Wirkt nur auf den ausgewählten Bereich.";
         ToolColumn.Visibility = EasyColumn.Visibility = Options.Visibility = Visibility.Collapsed;
-        AdjustPanel.Visibility = Visibility.Visible;
+        panel.Visibility = Visibility.Visible;
+        return Easy ? "" : _doc.Mask is null ? "Wirkt auf das ganze Bild. Mit „Auswahl“ oder „Zauberstab“ kannst du es vorher eingrenzen." : "Wirkt nur auf den ausgewählten Bereich.";
     }
 
     static BitmapSource Shrink(BitmapSource b, double k)
@@ -282,10 +313,16 @@ public partial class EditorView : UserControl
         return c;
     }
 
-    void AdjustChanged(object s, RoutedPropertyChangedEventArgs<double> e) { if (AdjustPanel.IsVisible) _adjustTimer.Start(); }
+    void AdjustChanged(object s, RoutedPropertyChangedEventArgs<double> e) { if (_small is not null && PanelOpen) _adjustTimer.Start(); }
 
     Func<BitmapSource, BitmapSource> AdjustFilter()
     {
+        if (ArtPanel.Visibility == Visibility.Visible)
+        {
+            var art = ((ArtItem)ArtList.SelectedItem).Filter;
+            double coarse = ArtCoarse.Value, strength = ArtStrength.Value;
+            return img => art.Apply(img, coarse, strength);
+        }
         double b = ABright.Value, c = AContrast.Value, sat = ASat.Value, sharp = ASharp.Value;
         return img =>
         {
@@ -313,6 +350,13 @@ public partial class EditorView : UserControl
     public async Task ApplyAdjust()
     {
         var f = AdjustFilter();
+        if (ArtPanel.Visibility == Visibility.Visible)
+        {
+            var name = ((ArtItem)ArtList.SelectedItem).Name;
+            CloseAdjust();
+            await Filter($"Kunstfilter „{name}“", f);
+            return;
+        }
         bool any = ABright.Value != 0 || AContrast.Value != 0 || ASat.Value != 0 || ASharp.Value != 0;
         CloseAdjust();
         if (any) await Filter("Helligkeit, Farbe und Schärfe", f);
@@ -325,7 +369,8 @@ public partial class EditorView : UserControl
         _adjustTimer.Stop();
         _small = null;
         PreviewImage.Source = null;
-        PreviewImage.Visibility = AdjustPanel.Visibility = Visibility.Collapsed;
+        PreviewImage.Visibility = AdjustPanel.Visibility = ArtPanel.Visibility = Visibility.Collapsed;
+        ArtList.ItemsSource = null;
         Options.Visibility = Visibility.Visible;
         ToolColumn.Visibility = Easy ? Visibility.Collapsed : Visibility.Visible;
         EasyColumn.Visibility = Easy ? Visibility.Visible : Visibility.Collapsed;
@@ -548,7 +593,7 @@ public partial class EditorView : UserControl
     /// <summary>Punkte sind immer Bildpunkte des Fotos, unabhängig vom Zoom.</summary>
     public async Task PointerDown(Point p, int clicks = 1, bool alt = false)
     {
-        if (_busy || AdjustPanel.IsVisible) return;
+        if (_busy || PanelOpen) return;
         bool wasEditing = _textBox is not null;
         EndTextEdit();
         Focus();
@@ -1177,7 +1222,7 @@ public partial class EditorView : UserControl
                 case Key.Enter when _crop is not null: ApplyCrop(); return;
                 case Key.Enter when ObjectMarks.Children.Count > 0: _ = RemoveMarked(); return;
                 case Key.Escape:
-                    if (AdjustPanel.IsVisible) CloseAdjust();
+                    if (PanelOpen) CloseAdjust();
                     else if (ObjectMarks.Children.Count > 0) ClearMarks();
                     else if (_crop is not null) { _crop = null; DragRect.Visibility = Visibility.Collapsed; }
                     else _doc.SetMask(null);

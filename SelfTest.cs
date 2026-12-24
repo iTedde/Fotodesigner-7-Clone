@@ -411,6 +411,45 @@ static class SelfTest
         Check("1 Klick", !doc.Px.AsSpan().SequenceEqual(start));
         ed.Undo();
 
+        // Kunstfilter
+        ed.OpenArtPanel();
+        Check("Kunst: Auswahl mit Vorschau, Bild noch unverändert", ed.ArtList.Items.Count == 10 && ed.PreviewImage.IsVisible && !ed.ToolColumn.IsVisible && doc.Px.AsSpan().SequenceEqual(start));
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "e6-kunst.png"));
+        await ed.PointerDown(new(300, 300)); await ed.PointerUp(new(300, 300));
+        ed.ArtList.SelectedIndex = 6;
+        ed.ArtList.SelectedIndex = -1;
+        Check("Kunst: ein Stil bleibt immer gewählt", ed.ArtList.SelectedIndex == 6);
+        var shownArt = ed.PreviewImage.Source;
+        ed.ArtCoarse.Value = 80;
+        await Until(() => ed.PreviewImage.Source != shownArt);
+        Check("Kunst: Regler ändert die Vorschau", ed.PreviewImage.Source != shownArt && doc.Px.AsSpan().SequenceEqual(start));
+        ed.OpenAdjustPanel();
+        Check("Kunst: andere Aufgabe schließt die Auswahl", ed.AdjustPanel.IsVisible && ed.ArtPanel.Visibility == Visibility.Collapsed);
+        ed.OpenArtPanel();
+        Check("Kunst: und umgekehrt", !ed.AdjustPanel.IsVisible && ed.ArtPanel.Visibility == Visibility.Visible);
+        await ed.ApplyAdjust();
+        Check("Kunst: angewendet und geschlossen", !Same(200, 200) && doc.UndoName == "Kunstfilter „Ölgemälde“" && ed.ArtPanel.Visibility == Visibility.Collapsed && ed.ToolColumn.IsVisible);
+        ed.Undo();
+        doc.Select(doc.RectMask(new Int32Rect(100, 100, 300, 200)), 0, 0);
+        ed.OpenArtPanel();
+        await ed.ApplyAdjust();
+        Check("Kunst: wirkt nur in der Auswahl", Enumerable.Range(0, 900).All(x => Same(x, 50)) && !Enumerable.Range(150, 200).All(x => Same(x, 200)));
+        ed.Undo();
+        doc.SetMask(null);
+        Check("Kunst: rückgängig", doc.Px.AsSpan().SequenceEqual(start));
+        var bmp1 = doc.ToBitmap();
+        var twice = new TransformedBitmap(bmp1, new ScaleTransform(2, 2));
+        foreach (var art in Art.All)
+        {
+            var one1 = Effects.Read(art.Apply(bmp1)).Data;
+            var two = Effects.Read(new TransformedBitmap(art.Apply(twice), new ScaleTransform(0.5, 0.5))).Data;
+            double Avg(byte[] a) => a.Average(v => (double)v);
+            bool alpha = Enumerable.Range(0, one1.Length / 4).All(i => one1[i * 4 + 3] == start[i * 4 + 3]);
+            Check($"Kunst: {art.Name} verändert das Bild, in doppelter Größe gleicher Eindruck ({Avg(one1):0} / {Avg(two):0})", !one1.AsSpan().SequenceEqual(start) && alpha && Math.Abs(Avg(one1) - Avg(two)) < 6);
+            Check($"Kunst: {art.Name} mit Stärke 0 lässt das Foto unverändert", Effects.Read(art.Apply(bmp1, 50, 0)).Data.AsSpan().SequenceEqual(start));
+            foreach (var (sw, sh) in new[] { (1, 1), (3, 2), (1, 40) }) foreach (double c in new[] { 0.0, 100.0 }) art.Apply(Effects.Write(sw, sh, new byte[sw * sh * 4], sw * 4), c);
+        }
+
         // Objekt entfernen: eine gemalte Figur vor Himmel und Hügeln muss verschwinden
         void Figure() { var f = new EditorDoc.Stroke(doc, BrushKind.Paint, 14, 0.9, 1, Color.FromRgb(150, 20, 120)); f.To(new(600, 150)); f.To(new(600, 330)); f.End("Figur"); }
         (double Mean, int Outside) Off()
@@ -517,6 +556,10 @@ static class SelfTest
         double remove = t.Elapsed.TotalSeconds;
         Log.Add($"       24 Megapixel: Korrektur {adjust:0.00} s, langer Pinselstrich {paint:0.00} s, großes Objekt entfernen {remove:0.00} s");
         Check("24 Megapixel: großes Objekt entfernen unter 10 s", filled && remove < 10);
+        t.Restart();
+        await Task.Run(() => big.Filter(b => Art.All[0].Apply(b)));
+        Log.Add($"       24 Megapixel: Ölgemälde {t.Elapsed.TotalSeconds:0.00} s");
+        Check("24 Megapixel: Ölgemälde unter 10 s", t.Elapsed.TotalSeconds < 10);
         Check("24 Megapixel: Korrektur unter 4 s, Pinselstrich unter 4 s", adjust < 4 && paint < 4);
 
         Check("Original am Ende unverändert", Hash(file) == original);

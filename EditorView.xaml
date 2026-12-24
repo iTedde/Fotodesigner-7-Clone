@@ -61,7 +61,10 @@
         <Separator/>
         <MenuItem Header="Ausgewähltes aus dem Bild entfernen" Click="RemoveSelected"/>
       </MenuItem>
-      <MenuItem Header="_Effekte" x:Name="EffectMenu"/>
+      <MenuItem Header="_Effekte" x:Name="EffectMenu">
+        <MenuItem Header="Kunstfilter…" Click="OpenArt"/>
+        <Separator/>
+      </MenuItem>
       <MenuItem Header="Auf_gaben">
         <MenuItem Header="Bild schnell optimieren" Click="OneClick"/>
         <MenuItem Header="Bereiche aufhellen" Tag="Aufhellen/Abdunkeln" Click="Task_Click"/>
@@ -69,6 +72,7 @@
         <MenuItem Header="Personen oder Gegenstände entfernen" Tag="Objekt entfernen" Click="Task_Click"/>
         <MenuItem Header="Rote Augen korrigieren" Tag="Rote Augen" Click="Task_Click"/>
         <MenuItem Header="Schiefen Horizont gerade rücken" Tag="Horizont" Click="Task_Click"/>
+        <MenuItem Header="Foto in ein Gemälde verwandeln" Click="OpenArt"/>
         <MenuItem Header="Bildtitel gestalten" Tag="Text" Click="Task_Click"/>
       </MenuItem>
     </Menu>
@@ -91,6 +95,7 @@
         <Button Style="{StaticResource Flat}" Content="Einpassen" Click="ZoomFit"/>
         <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}"/>
         <Button Style="{StaticResource Flat}" Click="OpenAdjust" ToolTip="Helligkeit, Farbe und Schärfe"><TextBlock Style="{StaticResource Ic}" FontSize="20" Text="&#xE9E9;"/></Button>
+        <Button Style="{StaticResource Flat}" Click="OpenArt" ToolTip="Kunstfilter: Gemälde, Zeichnung, Mosaik …"><TextBlock Style="{StaticResource Ic}" FontSize="20" Text="&#xE771;"/></Button>
         <ToggleButton x:Name="StripToggle" Style="{StaticResource ToolToggle}" IsChecked="True" Click="PanelsChanged" ToolTip="Untere Leiste ein-/ausblenden"><TextBlock Style="{StaticResource Ic}" Text="&#xE8B9;"/></ToggleButton>
         <ToggleButton x:Name="LayerToggle" Style="{StaticResource ToolToggle}" IsChecked="True" Click="PanelsChanged" ToolTip="Ebenen ein-/ausblenden"><TextBlock Style="{StaticResource Ic}" Text="&#xE81E;"/></ToggleButton>
         <Button Click="OneClick" Margin="8,2" Cursor="Hand" ToolTip="Automatisch verbessern">
@@ -155,6 +160,32 @@
           <TextBlock x:Name="AdjustScope" TextWrapping="Wrap" Margin="0,6,0,10"/>
           <TextBlock Text="②  Mit „Anwenden“ übernehmen." TextWrapping="Wrap"/>
         </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Border x:Name="ArtPanel" DockPanel.Dock="Left" Width="260" Padding="12" Visibility="Collapsed" BorderBrush="{StaticResource ELine}" BorderThickness="0,0,1,0">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Top" Text="Kunstfilter" FontSize="15" FontWeight="Bold" Margin="0,0,0,8"/>
+        <TextBlock DockPanel.Dock="Top" Text="①  Stil anklicken." Margin="0,0,0,4"/>
+        <UniformGrid DockPanel.Dock="Bottom" Columns="2"><Button Content="Anwenden" Padding="6" Margin="0,0,3,0" Click="ApplyAdjust"/><Button Content="Abbrechen" Padding="6" Margin="3,0,0,0" Click="CancelAdjust"/></UniformGrid>
+        <StackPanel DockPanel.Dock="Bottom">
+          <TextBlock Text="②  Bei Bedarf anpassen." Margin="0,8,0,4"/>
+          <TextBlock Text="Feiner – Gröber"/><Slider x:Name="ArtCoarse" AutomationProperties.Name="Feiner – Gröber" Maximum="100" Value="50" Margin="0,2,0,4" ValueChanged="AdjustChanged"/>
+          <TextBlock Text="Schwächer – Stärker"/><Slider x:Name="ArtStrength" AutomationProperties.Name="Schwächer – Stärker" Minimum="10" Maximum="100" Value="100" Margin="0,2,0,4" ValueChanged="AdjustChanged"/>
+          <TextBlock x:Name="ArtScope" TextWrapping="Wrap" Margin="0,0,0,6"/>
+          <TextBlock Text="③  Mit „Anwenden“ übernehmen." Margin="0,0,0,8"/>
+        </StackPanel>
+        <ListBox x:Name="ArtList" SelectionChanged="ArtPicked" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <StackPanel Width="90">
+                <Image Source="{Binding Thumb}" Height="60" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <TextBlock Text="{Binding Name}" HorizontalAlignment="Center" Foreground="Black"/>
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
       </DockPanel>
     </Border>
 
