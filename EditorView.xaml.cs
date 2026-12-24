@@ -33,7 +33,7 @@ public partial class EditorView : UserControl
         new("Text", "\uE8D2", "#111111", "Ins Bild klicken und schreiben. Texte lassen sich mit der Maus verschieben.", "Ins Bild klicken und schreiben. Danach neben den Text klicken. Verschieben: Text mit der Maus ziehen."),
         new("Rote Augen", "\uE7B3", "#C0392B", "Kreis über die rote Pupille legen und klicken", "Den Kreis genau über das rote Auge halten und klicken."),
         new("Fleck entfernen", "\uE75C", "#2C6B2F", "Kreis über den Fleck legen und klicken, die Umgebung füllt ihn auf", "Den Kreis über den Fleck halten und klicken. Der Kreis soll etwas größer als der Fleck sein."),
-        new("Objekt entfernen", "\uED60", "#C0392B", "Großzügig übermalen oder umranden, auch den Schatten, dann „Entfernen“ oder Eingabetaste"),
+        new("Objekt entfernen", "\uED60", "#C0392B", "Großzügig übermalen oder umranden, auch den Schatten, dann „Entfernen“ oder Eingabetaste", "Mit gedrückter Maustaste übermalen, was weg soll, auch den Schatten."),
         new("Weichzeichnen/Schärfen", "\uEB42", "#2A8FD0", "Über die Stelle malen"),
         new("Aufhellen/Abdunkeln", "\uE706", "#C78A00", "Über die Stelle malen"),
         new("Klonpinsel", "\uE8C8", "#2C6B2F", "Alt + Klick auf eine saubere Stelle, dann über den Fleck malen"),
@@ -50,7 +50,7 @@ public partial class EditorView : UserControl
     string _source = "", _lastSaved = "";
     DateTime _taken;
     Tool _tool = ToolSet[0];
-    bool _filling, _busy;
+    bool _filling, _busy, _failed;
 
     // Einstellungen der Werkzeuge
     double _brush = 25, _objectBrush = 45, _soft = 40, _strength = 60, _tolerance = 20, _feather, _textPercent = 7;
@@ -66,7 +66,9 @@ public partial class EditorView : UserControl
     public event Action<string>? Saved;
 
     public EditorDoc Doc => _doc;
-    public bool IsDirty => _doc.Dirty || _textBox is not null;
+    public bool IsDirty => _doc.Dirty || _textBox is not null || Pending;
+    /// <summary>Im einfachen Modus gilt, was man sieht: Eine offene Vorschau wird beim Speichern und Drucken übernommen.</summary>
+    bool Pending => Easy && (ArtPanel.Visibility == Visibility.Visible || AdjustPanel.Visibility == Visibility.Visible && (ABright.Value != 0 || AContrast.Value != 0 || ASat.Value != 0 || ASharp.Value != 0));
     public bool IsBusy => _busy;
 
     Window Win => Window.GetWindow(this)!;
@@ -122,7 +124,9 @@ public partial class EditorView : UserControl
         Add("Gerade rücken", "\u2220", () => Pick("Horizont"), "Horizont");
         Add("Rote Augen", "\uE7B3", () => Pick("Rote Augen"), "Rote Augen");
         Add("Fleck entfernen", "\uE75C", () => Pick("Fleck entfernen"), "Fleck entfernen");
+        Add("Etwas entfernen", "\uE8F8", () => Pick("Objekt entfernen"), "Objekt entfernen");
         Add("Text schreiben", "\uE8D2", () => Pick("Text"), "Text");
+        Add("Als Gemälde", "\uE771", OpenArtPanel);
         Add("Effekte", "\uE790", () => { BottomStrip.Visibility = BottomStrip.IsVisible ? Visibility.Collapsed : Visibility.Visible; Dispatcher.BeginInvoke(Fit, DispatcherPriority.Loaded); });
     }
 
@@ -134,6 +138,7 @@ public partial class EditorView : UserControl
         Visibility more = Easy ? Visibility.Collapsed : Visibility.Visible;
         MenuBar.Visibility = IconBar.Visibility = StripSwitch.Visibility = more;
         EasyBar.Visibility = Easy ? Visibility.Visible : Visibility.Collapsed;
+        OptionRow.MinHeight = Easy ? 46 : 34; // gleich hoch bei allen Werkzeugen, damit nichts springt
         CloseAdjust();
         PanelsChanged(this, new());
         SelectTool("Verschieben");
@@ -147,6 +152,8 @@ public partial class EditorView : UserControl
     /// <summary>Speichert ohne Rückfrage neben dem Original; mehrfaches Speichern aktualisiert dieselbe neue Datei.</summary>
     public async Task<bool> SaveEasy()
     {
+        if (Pending) { await ApplyAdjust(); if (_failed) return false; }
+        if (ObjectMarks.Children.Count > 0) { Status.Text = "Noch nicht gespeichert: Bitte erst oben auf „Jetzt entfernen“ oder „Neu markieren“ klicken"; return false; }
         var path = _lastSaved != "" ? _lastSaved : Images.FreeName(SourceFolder, Path.GetFileNameWithoutExtension(_source) + "_bearbeitet.jpg");
         if (!await SaveTo(path)) return false;
         Status.Text = $"Gespeichert als „{Path.GetFileName(path)}“. Dein Original ist unverändert.";
@@ -200,7 +207,7 @@ public partial class EditorView : UserControl
 
     void UpdateButtons()
     {
-        UndoButton.IsEnabled = EasyUndo.IsEnabled = _doc.UndoName is not null;
+        UndoButton.IsEnabled = EasyUndo.IsEnabled = _doc.UndoName is not null || ObjectMarks.Children.Count > 0;
         RedoButton.IsEnabled = _doc.RedoName is not null;
         UndoButton.ToolTip = $"Rückgängig: {_doc.UndoName ?? "nichts"} (Strg+Z)";
         RedoButton.ToolTip = $"Wiederholen: {_doc.RedoName ?? "nichts"} (Strg+Y)";
@@ -212,6 +219,7 @@ public partial class EditorView : UserControl
         if (_busy) return;
         EndTextEdit();
         _busy = true;
+        _failed = false;
         IsEnabled = false;
         Mouse.OverrideCursor = Cursors.Wait;
         Status.Text = $"{what} …";
@@ -223,6 +231,7 @@ public partial class EditorView : UserControl
         }
         catch (Exception x) when (x is OutOfMemoryException or IOException or UnauthorizedAccessException or NotSupportedException or FileFormatException or InvalidDataException or System.Text.Json.JsonException or ArgumentException or OverflowException)
         {
+            _failed = true;
             Status.Text = $"{what}: fehlgeschlagen";
             Mouse.OverrideCursor = null;
             MessageBox.Show(Win, x is OutOfMemoryException ? "Der Arbeitsspeicher reicht dafür nicht aus." : x.Message, what, MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -249,7 +258,11 @@ public partial class EditorView : UserControl
 
     async void OneClick(object s, RoutedEventArgs e) => await OneClick();
 
-    public Task OneClick() => Filter("1 Klick", Batch.Improve);
+    public async Task OneClick()
+    {
+        if (PanelOpen) await ApplyAdjust(); // sonst verdeckt die Vorschau das Ergebnis
+        await Filter("1 Klick", Batch.Improve);
+    }
 
     BitmapSource? _small;
     byte[]? _smallMask;
@@ -269,6 +282,8 @@ public partial class EditorView : UserControl
     {
         if (_busy || ArtPanel.Visibility == Visibility.Visible) return;
         ArtScope.Text = OpenPanel(ArtPanel);
+        Status.Text = ArtTitle.Text = Easy ? "Als Gemälde" : "Kunstfilter";
+        ArtScope.Visibility = Easy ? Visibility.Collapsed : Visibility.Visible;
         var thumb = Shrink(_small!, 220.0 / Math.Max(_small!.PixelWidth, _small.PixelHeight));
         ArtList.ItemsSource = Art.All.Select(a => new ArtItem(a.Name, a.Apply(thumb), a)).ToList();
         ArtCoarse.Value = 50;
@@ -404,7 +419,7 @@ public partial class EditorView : UserControl
     public void Undo()
     {
         if (_busy || _stroke is not null) return;
-        if (ObjectMarks.Children.Count > 0) { ObjectMarks.Children.RemoveAt(ObjectMarks.Children.Count - 1); _down = null; Status.Text = "Markierung zurückgenommen"; return; }
+        if (ObjectMarks.Children.Count > 0) { ObjectMarks.Children.RemoveAt(ObjectMarks.Children.Count - 1); _down = null; Status.Text = "Markierung zurückgenommen"; UpdateButtons(); return; }
         EndTextEdit(); CloseAdjust(); if (_doc.Undo() is { } n) Status.Text = $"Rückgängig: {n}"; UpdateButtons(); }
     public void Redo() { if (_busy || _stroke is not null) return; EndTextEdit(); CloseAdjust(); if (_doc.Redo() is { } n) Status.Text = $"Wiederholt: {n}"; UpdateButtons(); }
 
@@ -439,7 +454,7 @@ public partial class EditorView : UserControl
                 break;
             case "Text": TextOptions(); break;
             case "Rote Augen" or "Fleck entfernen": BrushSlider(); break;
-            case "Objekt entfernen": BrushSlider(); Press("Entfernen", async () => await RemoveMarked()); Press("Neu markieren", ClearMarks); break;
+            case "Objekt entfernen": BrushSlider(); Press(Easy ? "Jetzt entfernen" : "Entfernen", async () => await RemoveMarked()); Press("Neu markieren", ClearMarks); break;
             case "Weichzeichnen/Schärfen": Choice(["Weichzeichnen", "Schärfen"], _second ? 1 : 0, i => _second = i == 1); BrushSlider(); Slide("Stärke", 5, 100, _strength, v => _strength = v); break;
             case "Aufhellen/Abdunkeln": Choice(["Aufhellen", "Abdunkeln"], _second ? 1 : 0, i => _second = i == 1); BrushSlider(); Slide("Stärke", 5, 100, _strength, v => _strength = v); break;
             case "Klonpinsel": BrushSlider(); Slide("Weiche Kante", 0, 100, _soft, v => _soft = v); break;
@@ -467,6 +482,7 @@ public partial class EditorView : UserControl
     void Press(string text, Action a)
     {
         var b = new Button { Content = text, Padding = new(12, 2, 12, 2), Margin = new(4, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+        if (Easy) (b.FontSize, b.Padding) = (15, new(14, 5, 14, 5));
         b.Click += (_, _) => a();
         Options.Children.Add(b);
     }
@@ -645,6 +661,7 @@ public partial class EditorView : UserControl
             // Der zweite Punkt sorgt dafür, dass auch ein einzelner Klick sichtbar ist.
             ObjectMarks.Children.Add(new Polyline { Points = [p, p + new Vector(0.01, 0)], Stroke = Brushes.Red, StrokeThickness = 2 * BrushRadius,
                 StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round });
+            UpdateButtons();
             return;
         }
         if (StartStroke(p) is { } st) { _stroke = st; st.To(p); }
@@ -732,7 +749,7 @@ public partial class EditorView : UserControl
         if (_down is not { } a) return;
         _down = null;
         if (_stroke is { } st) { _stroke = null; st.End(_tool.Name); UpdateButtons(); return; }
-        if (ObjectTool) { Status.Text = "Weiter markieren oder auf „Entfernen“ klicken"; return; }
+        if (ObjectTool) { Status.Text = Easy ? "Weiter übermalen oder oben auf „Jetzt entfernen“ klicken" : "Weiter markieren oder auf „Entfernen“ klicken"; return; }
         DragLine.Visibility = Visibility.Collapsed;
         if (_tool.Name == "Horizont")
         {
@@ -781,7 +798,7 @@ public partial class EditorView : UserControl
 
     // ---- Objekt entfernen ----
 
-    void ClearMarks() => ObjectMarks.Children.Clear();
+    void ClearMarks() { ObjectMarks.Children.Clear(); UpdateButtons(); }
 
     public Task RemoveMarked()
     {
@@ -815,7 +832,7 @@ public partial class EditorView : UserControl
                 ok = true;
             };
         });
-        Status.Text = ok ? "Entfernt. Reste einfach noch einmal markieren, Strg+Z nimmt es zurück." : "Hier geht es nicht: Es ist zu viel vom Bild markiert";
+        Status.Text = ok ? Easy ? "Entfernt. Reste einfach noch einmal übermalen. „Rückgängig“ holt alles zurück." : "Entfernt. Reste einfach noch einmal markieren, Strg+Z nimmt es zurück." : "Hier geht es nicht: Es ist zu viel vom Bild markiert";
     }
 
     // ---- Auswahl ----
@@ -1099,7 +1116,7 @@ public partial class EditorView : UserControl
             {
                 if (path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) Images.SavePng(img, tmp);
                 else Images.SaveJpeg(img, tmp, source, taken);
-                File.Move(tmp, path, true);
+                Images.Replace(tmp, path);
             }
             finally { File.Delete(tmp); }
             return () => { doc.Dirty = false; _lastSaved = path; ok = true; };
@@ -1125,8 +1142,9 @@ public partial class EditorView : UserControl
         return Compute("Projekt gespeichert", () => { doc.SaveProject(path, source, taken); return () => doc.Dirty = false; });
     }
 
-    void Print(object s, RoutedEventArgs e)
+    async void Print(object s, RoutedEventArgs e)
     {
+        if (Pending) { await ApplyAdjust(); if (_failed) return; }
         EndTextEdit();
         var img = _doc.Flatten();
         new PrintWindow([_ => img]) { Owner = Win }.ShowDialog();
@@ -1137,7 +1155,7 @@ public partial class EditorView : UserControl
     {
         if (_busy) return false;
         EndTextEdit();
-        if (!_doc.Dirty) return true;
+        if (!_doc.Dirty && !Pending) return true;
         switch (MessageBox.Show(Win, $"Möchtest du deine Änderungen speichern?\n\nSie werden als neues Foto gespeichert. Das Original „{Path.GetFileName(_source)}“ bleibt erhalten.", "Bearbeiten", MessageBoxButton.YesNoCancel, MessageBoxImage.Question))
         {
             case MessageBoxResult.Yes: return await (Easy ? SaveEasy() : SaveWithDialog());

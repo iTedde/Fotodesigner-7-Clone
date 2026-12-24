@@ -12,6 +12,16 @@ public record ImageInfo(int Width, int Height, DateTime? Taken, string Camera, i
 /// <summary>Laden und Speichern von Bilddateien. Öffnet Originale ausschließlich lesend.</summary>
 public static class Images
 {
+    /// <summary>Setzt die fertige Datei an ihren Platz. Liest gerade jemand die alte (Sammlung, Virenscanner), wird kurz gewartet.</summary>
+    public static void Replace(string tmp, string path)
+    {
+        for (int i = 0; ; i++)
+        {
+            try { File.Move(tmp, path, true); return; }
+            catch (Exception x) when (i < 30 && File.Exists(path) && x is (IOException or UnauthorizedAccessException)) { Thread.Sleep(100); }
+        }
+    }
+
     static readonly HashSet<string> Photo = new(StringComparer.OrdinalIgnoreCase)
         { ".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".bmp", ".gif", ".tif", ".tiff", ".heic", ".heif", ".webp" };
     static readonly HashSet<string> Video = new(StringComparer.OrdinalIgnoreCase)

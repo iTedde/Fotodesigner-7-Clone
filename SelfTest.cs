@@ -634,7 +634,49 @@ static class SelfTest
         ed.OpenAdjustPanel();
         await Shot((FrameworkElement)win.Content, Path.Combine(folder, "v5-heller.png"));
         await ed.ApplyAdjust();
+
+        // Etwas entfernen und Gemälde, wie jemand klickt, der nur die großen Knöpfe kennt
+        ed.SelectTool("Verschieben");
+        void Click(string text)
+        {
+            var b = Buttons(win).First(x => x.IsVisible && ((x.Content as string) == text || System.Windows.Automation.AutomationProperties.GetName(x) == text));
+            if (b is System.Windows.Controls.RadioButton r) r.IsChecked = true;
+            b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        }
+        var (sunX, sunY) = (606, 316);
+        var sun = Enumerable.Range(0, doc.W * doc.H).Where(i => doc.Px[i * 4] is > 200 && doc.Px[i * 4 + 1] > 245 && doc.Px[i * 4 + 2] > 245).ToList();
+        if (sun.Count > 0) (sunX, sunY) = ((int)sun.Average(i => i % doc.W), (int)sun.Average(i => i / doc.W));
+        int Bright() => sun.Count(i => doc.Px[i * 4 + 1] > 245 && doc.Px[i * 4 + 2] > 245);
+        int sunBefore = Bright();
+        Click("Etwas entfernen");
+        for (int y = -40; y <= 40; y += 20) { await ed.PointerDown(new(sunX - 60, sunY + y)); ed.PointerMove(new(sunX + 60, sunY + y)); await ed.PointerUp(new(sunX + 60, sunY + y)); }
+        Check("Einfach: „Rückgängig“ nimmt auch Markierungen zurück", ed.EasyUndo.IsEnabled && ed.ObjectMarks.Children.Count == 5);
+        ed.UpdateLayout();
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "v8-entfernen.png"));
+        Check("Einfach: alle Werkzeuge ohne Blättern sichtbar, nichts springt", ed.EasyColumn.ScrollableHeight < 1 && ed.OptionRow.ActualHeight <= 47);
+        Check("Einfach: Speichern vergisst keine Markierung", !await ed.SaveEasy() && ed.LastSaved == "" && ed.Status.Text.Contains("Jetzt entfernen"));
+        Click("Jetzt entfernen");
+        await Until(() => !ed.IsBusy && ed.ObjectMarks.Children.Count == 0);
+        Check($"Einfach: Sonne entfernt ({sunBefore} zu {Bright()} helle Punkte)", sunBefore > 500 && Bright() < sunBefore / 20 && ed.Status.Text.Contains("Rückgängig"));
+        Click("Als Gemälde");
+        ed.ArtList.SelectedIndex = 2; // Bleistift
+        ed.UpdateLayout();
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "v9-gemaelde.png"));
+        Check("Einfach: Gemälde zeigt nur Verständliches", ed.ArtTitle.Text == "Als Gemälde" && ed.ArtPanel.IsVisible && ed.IsDirty && !ed.ArtScope.IsVisible
+            && Buttons(ed.ArtPanel).Where(b => b.Content is "Anwenden" or "Abbrechen").Count(b => b.TransformToAncestor(win).TransformBounds(new Rect(b.RenderSize)) is { Width: > 60 } r && r.Bottom < win.ActualHeight) == 2);
+        static int Colors(byte[] px) { int n = 0; for (int i = 0; i < px.Length; i += 400) if (Math.Abs(px[i] - px[i + 2]) > 12) n++; return n; }
+        int colorful = Colors(doc.Px);
+        await ed.SaveEasy();
+        Check("Einfach: gespeichert wird, was zu sehen ist", !ed.ArtPanel.IsVisible && Colors(doc.Px) < colorful / 10 && Colors(Effects.Read(Images.Load(ed.LastSaved, 0)).Data) < colorful / 10);
         Check("Einfach: Speichern ohne Dateifenster", await ed.SaveEasy() && Path.GetFileName(ed.LastSaved) == "Garten_bearbeitet.jpg" && File.Exists(ed.LastSaved) && !ed.IsDirty);
+        using (new FileStream(ed.LastSaved, FileMode.Open, FileAccess.Read, FileShare.Read)) // wird gerade eingelesen
+        {
+            var again = ed.SaveEasy();
+            await Task.Delay(400);
+            Check("Speichern wartet, solange die Datei gelesen wird", !again.IsCompleted);
+            _ = again.ContinueWith(t => Log.Add("       danach gespeichert: " + t.Result));
+        }
+        await Until(() => !ed.IsBusy);
         Check("Einfach: erneutes Speichern aktualisiert dieselbe Datei", await ed.SaveEasy() && Directory.GetFiles(pics).Length == 7);
         await Until(() => lib.Photos.Any(p => p.Name == "Garten_bearbeitet.jpg"));
         win.OpenManager();

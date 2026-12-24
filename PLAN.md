@@ -17,7 +17,8 @@ Nur für den privaten Gebrauch, mit eigenem Namen, eigenen Symbolen und eigenem 
 - Videos nur als Vorschaubild, Wiedergabe im Standardplayer; Drucken über den Windows-Dialog
 
 - Muss auch für Einsteiger leicht bedienbar sein: Der einfache Modus mit großen beschrifteten Knöpfen ist die Vorgabe,
-  alles Weitere liegt hinter „Mehr Funktionen“. Neue Funktionen kommen zuerst in den erweiterten Modus
+  alles Weitere liegt hinter „Mehr Funktionen“. Neue Funktionen kommen zuerst in den erweiterten Modus.
+  Inzwischen auch im einfachen Modus: „Etwas entfernen“ und „Als Gemälde“
 
 ## Version 1
 

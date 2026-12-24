@@ -112,8 +112,8 @@
     </Border>
 
     <!-- Optionen des gewählten Werkzeugs -->
-    <Border DockPanel.Dock="Top" BorderBrush="{StaticResource ELine}" BorderThickness="0,0,0,1" MinHeight="34">
-      <WrapPanel x:Name="Options" Margin="8,3"/>
+    <Border x:Name="OptionRow" DockPanel.Dock="Top" BorderBrush="{StaticResource ELine}" BorderThickness="0,0,0,1" MinHeight="34">
+      <WrapPanel x:Name="Options" Margin="8,3" VerticalAlignment="Center"/>
     </Border>
 
     <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource ELine}" BorderThickness="0,1,0,0" Padding="8,3">
@@ -165,7 +165,7 @@
 
     <Border x:Name="ArtPanel" DockPanel.Dock="Left" Width="260" Padding="12" Visibility="Collapsed" BorderBrush="{StaticResource ELine}" BorderThickness="0,0,1,0">
       <DockPanel>
-        <TextBlock DockPanel.Dock="Top" Text="Kunstfilter" FontSize="15" FontWeight="Bold" Margin="0,0,0,8"/>
+        <TextBlock x:Name="ArtTitle" DockPanel.Dock="Top" Text="Kunstfilter" FontSize="15" FontWeight="Bold" Margin="0,0,0,8"/>
         <TextBlock DockPanel.Dock="Top" Text="①  Stil anklicken." Margin="0,0,0,4"/>
         <UniformGrid DockPanel.Dock="Bottom" Columns="2"><Button Content="Anwenden" Padding="6" Margin="0,0,3,0" Click="ApplyAdjust"/><Button Content="Abbrechen" Padding="6" Margin="3,0,0,0" Click="CancelAdjust"/></UniformGrid>
         <StackPanel DockPanel.Dock="Bottom">

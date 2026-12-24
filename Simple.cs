@@ -54,6 +54,8 @@ public class HelpWindow : Window
         ("Fotos ansehen", "Links einen Ordner anklicken. Unten auf ein kleines Bild klicken, dann erscheint es groß. Mit „Weiter“ und „Zurück“ blätterst du."),
         ("Fotos vom Handy holen", "Handy mit dem Kabel anschließen und entsperren. Am Handy „Dateiübertragung“ antippen, beim iPhone „Vertrauen“. Dann auf „Fotos holen“ klicken und im neuen Fenster unten noch einmal auf „Fotos holen“. Auf dem Handy bleibt alles erhalten."),
         ("Ein Foto verbessern", "Foto auswählen und auf „Bearbeiten“ klicken. Oft genügt der blaue Knopf „Automatisch verbessern“. Zum Schluss auf „Speichern“ klicken."),
+        ("Personen oder Dinge verschwinden lassen", "Beim Bearbeiten links auf „Etwas entfernen“ klicken. Mit gedrückter Maustaste großzügig übermalen, was weg soll. Dann oben auf „Jetzt entfernen“ klicken. Am besten klappt es vor ruhigem Hintergrund wie Himmel, Wiese oder Wasser."),
+        ("Ein Foto wie gemalt", "Beim Bearbeiten links auf „Als Gemälde“ klicken und einen Stil auswählen. Wenn es dir gefällt, auf „Anwenden“ klicken."),
         ("Etwas ging schief", "Beim Bearbeiten auf „Rückgängig“ klicken, auch mehrmals. Solange du nicht speicherst, passiert nichts."),
         ("Drucken", "Foto auswählen und auf „Drucken“ klicken. Mehrere Fotos wählst du aus, indem du die Strg-Taste gedrückt hältst und sie anklickst."),
         ("Diashow", "Auf „Diashow“ klicken. Mit der Esc-Taste oben links auf der Tastatur kommst du zurück."),
