@@ -871,7 +871,7 @@ public partial class ManagerView : UserControl
     {
         var sel = Selected().Where(p => !p.IsVideo && p.Root.Online).ToList();
         if (sel.Count == 0) { Status.Text = "Keine druckbaren Fotos ausgewählt"; return; }
-        new PrintWindow(sel) { Owner = Win }.ShowDialog();
+        new PrintWindow(sel.Select(PhotoPaginator.Loader).ToList()) { Owner = Win }.ShowDialog();
     }
 
     void StartSlideshow(object s, RoutedEventArgs e)

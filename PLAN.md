@@ -31,8 +31,8 @@ Auswahl mit selektiver Korrektur, Text, einfache Ebenen, etwa zehn Effekte, Rüc
 
 1. Klickbarer Entwurf – fertig und freigegeben
 2. Funktionen „Verwalten“ – fertig. Offen: direkter Import vom Handy per USB-Kabel (MTP)
-3. Funktionen „Bearbeiten“
+3. Funktionen „Bearbeiten“ – fertig. Projektdatei `.fotoprojekt` = ZIP aus PNG und JSON
 
 Daten (Datenbank, Vorschaubilder, Sicherungen, fehler.log): `%LOCALAPPDATA%\FotoStudio`
 
-Selbsttest: `FotoStudio.exe --selbsttest <neuer Ordner> [alltag|gross]` (Ergebnis in `ergebnis.txt`, dazu Bildschirmfotos)
+Selbsttest: `FotoStudio.exe --selbsttest <neuer Ordner> [alltag|editor|gross]` (Ergebnis in `ergebnis.txt`, dazu Bildschirmfotos)

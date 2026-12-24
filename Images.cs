@@ -144,6 +144,14 @@ public static class Images
         }
     }
 
+    public static void SavePng(BitmapSource img, string target)
+    {
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(img));
+        using var f = new FileStream(target, FileMode.CreateNew);
+        enc.Save(f);
+    }
+
     /// <summary>Freier Dateiname: Bild_bearbeitet.jpg, Bild_bearbeitet_2.jpg …</summary>
     public static string FreeName(string folder, string name)
     {

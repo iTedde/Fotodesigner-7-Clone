@@ -324,6 +324,7 @@ public sealed class Library : IDisposable
             Progress?.Invoke("");
         }
         catch (OperationCanceledException) { }
+        catch (Exception) when (_stop.IsCancellationRequested) { } // Programm wird gerade beendet
         catch (Exception e) when (e is IOException or SqliteException) { Progress?.Invoke($"Einlesen fehlgeschlagen: {e.Message}"); }
         finally { _scanGate.Release(); }
         _ = IndexAsync();
@@ -419,7 +420,7 @@ public sealed class Library : IDisposable
                 if (done == before) break; // Platte weg oder Dateien gesperrt: nächster Versuch beim nächsten Einlesen
             }
         }
-        catch (SqliteException) when (_stop.IsCancellationRequested) { }
+        catch (Exception) when (_stop.IsCancellationRequested) { }
         finally { _indexGate.Release(); }
         if (done > 0 && !_stop.IsCancellationRequested) { Progress?.Invoke(""); Changed?.Invoke(); }
     }

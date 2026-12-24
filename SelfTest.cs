@@ -52,8 +52,9 @@ static class SelfTest
         try
         {
             var t = Stopwatch.StartNew();
-            if (part != "gross") await Everyday(folder);
-            if (part != "alltag") await Large(folder);
+            if (part is "" or "alltag") await Everyday(folder);
+            if (part is "" or "editor") await EditorPart(folder);
+            if (part is "" or "gross") await Large(folder);
             Log.Add($"       Dauer {t.Elapsed.TotalSeconds:0} s");
         }
         catch (Exception ex) { _failed++; Log.Add("FEHLER " + ex); }
@@ -163,7 +164,7 @@ static class SelfTest
         imp.Close();
         var (ok, errors) = await Task.Run(() => ExportWindow.Run([P("DSC_1201.JPG"), P("Hochkant.jpg")], Path.Combine(folder, "Export"), 300, null, default));
         Check("Export verkleinert", ok == 2 && errors.Count == 0 && Images.ReadInfo(Path.Combine(folder, "Export", "Hochkant.jpg")) is { Width: 200, Height: 300 });
-        var pages = new PhotoPaginator(lib.Photos.Where(p => p.Name.StartsWith("DSC")).Take(5).ToList(), 4, new Size(794, 1123));
+        var pages = new PhotoPaginator(lib.Photos.Where(p => p.Name.StartsWith("DSC")).Take(5).Select(PhotoPaginator.Loader).ToList(), 4, new Size(794, 1123));
         var sheet = new RenderTargetBitmap(794, 1123, 96, 96, PixelFormats.Pbgra32);
         var white = new DrawingVisual();
         using (var dc = white.RenderOpen()) dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, 794, 1123));
@@ -250,6 +251,182 @@ static class SelfTest
         Check("Rote Augen treffen auch nach Drehen und Zuschneiden", seen.Count > 100 && Red(edit.Apply(img)).Count == 0);
         var (px, _) = Effects.Read(new PhotoEdit { Angle = 12 }.Apply(img));
         Check("Begradigen ohne leere Ecken", px[2] == 200 && px[^2] == 200);
+    }
+
+    static async Task EditorPart(string folder)
+    {
+        string pics = Path.Combine(folder, "Bilder"), file = Path.Combine(pics, "See.jpg");
+        Demo.WriteJpeg(file, 3, new DateTime(2025, 6, 1, 12, 0, 0));
+        Demo.WriteJpeg(Path.Combine(pics, "Klein.jpg"), 9, new DateTime(2025, 6, 2), w: 300, h: 200);
+        var original = Hash(file);
+        var lib = new Library(Path.Combine(folder, "DatenEditor"));
+        var win = new MainWindow(lib);
+        win.Show();
+        await lib.StartAsync();
+        await lib.AddRootAsync(pics);
+        var ed = win.Editor;
+        await win.OpenEditor(lib.Photos.Single(p => p.Name == "See.jpg"));
+        var doc = ed.Doc;
+        var start = (byte[])doc.Px.Clone();
+        int At(int x, int y) => (y * doc.W + x) * 4;
+        bool Same(int x, int y) => Enumerable.Range(0, 3).All(c => doc.Px[At(x, y) + c] == start[At(x, y) + c]);
+
+        // Auswahl begrenzt Effekte und Pinsel
+        doc.Select(doc.RectMask(new Int32Rect(100, 100, 300, 200)), 0, 0);
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "e1-auswahl.png"));
+        await ed.ApplyEffect(Effects.All.First(f => f.Name == "Negativ"));
+        Check("Effekt wirkt nur in der Auswahl", !Same(200, 200) && Same(50, 50) && Same(450, 200));
+        var stroke = new EditorDoc.Stroke(doc, BrushKind.Paint, 30, 0.5, 1, Colors.Red);
+        stroke.To(new(380, 150)); stroke.To(new(480, 150)); stroke.End("Pinsel");
+        Check("Pinsel bleibt in der Auswahl", doc.Px[At(390, 150) + 2] == 255 && doc.Px[At(390, 150)] == 0 && Same(430, 150));
+        ed.Undo(); ed.Undo();
+        Check("Rückgängig stellt jeden Bildpunkt wieder her", doc.Px.AsSpan().SequenceEqual(start));
+        ed.Redo();
+        Check("Wiederholen", !Same(200, 200));
+        ed.Undo();
+        doc.Select(doc.RectMask(new Int32Rect(300, 100, 200, 200)), 1, 0);
+        doc.Select(doc.RectMask(new Int32Rect(150, 150, 50, 50)), 2, 0);
+        Check("Auswahl hinzufügen und abziehen", doc.Mask![100 * doc.W + 450] == 255 && doc.Mask[170 * doc.W + 170] == 0 && doc.Mask[110 * doc.W + 110] == 255 && doc.Mask[50 * doc.W + 50] == 0);
+        doc.SetMask(null);
+
+        // Klonen: Ziel entspricht der Quelle vor dem Strich, auch bei Überlappung
+        var clone = new EditorDoc.Stroke(doc, BrushKind.Clone, 40, 0.9, 1, offset: new Vector(-30, 200));
+        clone.To(new(400, 200)); clone.To(new(440, 200)); clone.End("Klonpinsel");
+        Check("Klonpinsel kopiert die Quelle", Enumerable.Range(0, 3).All(c => Math.Abs(doc.Px[At(420, 200) + c] - start[At(390, 400) + c]) <= 1));
+        ed.Undo();
+        var light = new EditorDoc.Stroke(doc, BrushKind.Lighten, 40, 0, 0.5);
+        for (int i = 0; i < 6; i++) { light.To(new(300, 450)); light.To(new(360, 450)); }
+        light.End("Aufhellen");
+        int one = doc.Px[At(330, 450) + 1], was = start[At(330, 450) + 1];
+        Check("Aufhellen verstärkt sich beim Überstreichen nicht", one > was && one <= 255 - (255 - was) * 0.7);
+        ed.Undo();
+
+        // Dieselben Wege wie mit der Maus: drücken, ziehen, loslassen. Der echte Mauszeiger darf dabei nicht stören.
+        ed.Work.IsHitTestVisible = false;
+        async Task Drag(string tool, Point a, Point b)
+        {
+            ed.SelectTool(tool);
+            await ed.PointerDown(a);
+            for (int i = 1; i <= 8; i++) ed.PointerMove(a + (b - a) * (i / 8.0));
+            await ed.PointerUp(b);
+        }
+        await Drag("Auswahl", new(500, 350), new(200, 100));
+        Check("Maus: Auswahl rückwärts aufgezogen", doc.Mask is { } mk && mk[200 * doc.W + 300] == 255 && mk[50 * doc.W + 300] == 0 && mk.Count(v => v > 0) == 300 * 250);
+        doc.SetMask(null);
+        await Drag("Pinsel", new(200, 300), new(500, 320));
+        Check("Maus: Pinselstrich", !Same(350, 310) && doc.UndoName == "Pinsel");
+        ed.Undo();
+        ed.SelectTool("Klonpinsel");
+        await ed.PointerDown(new(300, 500));
+        await ed.PointerUp(new(300, 500));
+        Check("Maus: Klonpinsel ohne Quelle ändert nichts", doc.Px.AsSpan().SequenceEqual(start));
+        await ed.PointerDown(new(300, 100), alt: true);
+        await ed.PointerUp(new(300, 100));
+        await Drag("Klonpinsel", new(300, 500), new(420, 500));
+        Check("Maus: Klonpinsel mit Alt-Klick", Enumerable.Range(0, 3).All(c => Math.Abs(doc.Px[At(360, 500) + c] - start[At(360, 100) + c]) <= 1) && doc.UndoName == "Klonpinsel");
+        ed.Undo();
+        ed.SelectTool("Zauberstab");
+        await ed.PointerDown(new(450, 590));
+        await ed.PointerUp(new(450, 590));
+        Check("Maus: Zauberstab", doc.Mask is not null && doc.Mask[590 * doc.W + 450] == 255);
+        doc.SetMask(null);
+        await Drag("Zuschneiden", new(100, 100), new(500, 400));
+        Check("Maus: Zuschneiden erst nach Bestätigung", doc.W == 900);
+        ed.ApplyCrop();
+        Check("Maus: Zuschneiden", doc is { W: 400, H: 300 });
+        ed.Undo();
+        await Drag("Horizont", new(100, 300), new(800, 340));
+        Check("Maus: Horizont", doc.W < 900 && doc.UndoName == "Horizont ausrichten");
+        ed.Undo();
+        ed.AddText("Ziehen", new Point(100, 100));
+        ed.UpdateLayout();
+        await Drag("Verschieben", new(110, 115), new(310, 215));
+        Check("Maus: Text verschieben", doc.Layers is [{ X: var lx, Y: var ly }] && Math.Abs(lx - 300) < 0.5 && Math.Abs(ly - 200) < 0.5);
+        ed.Undo();
+        Check("Verschieben rückgängig", Math.Abs(doc.Layers[0].X - 100) < 0.01);
+        ed.Undo();
+        ed.SelectTool("Text");
+        await ed.PointerDown(new(200, 200));
+        var typing = ed.EditCanvas.Children.OfType<System.Windows.Controls.TextBox>().Single();
+        typing.Text = "Getippt";
+        await ed.PointerDown(new(700, 500));
+        Check("Maus: Text schreiben, Klick daneben beendet", doc.Layers is [{ Text: "Getippt" }] && ed.EditCanvas.Children.Count == 0);
+        ed.Undo();
+        ed.OpenAdjustPanel();
+        ed.ABright.Value = 40; ed.ASharp.Value = 50;
+        await Task.Delay(400);
+        Check("Regler zeigen Vorschau, Bild noch unverändert", ed.PreviewImage.IsVisible && doc.Px.AsSpan().SequenceEqual(start));
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "e3-regler.png"));
+        await ed.ApplyAdjust();
+        Check("Regler angewendet", !Same(200, 200) && !ed.AdjustPanel.IsVisible);
+        ed.Undo();
+        await ed.OneClick();
+        Check("1 Klick", !doc.Px.AsSpan().SequenceEqual(start));
+        ed.Undo();
+        Check("Danach alles zurück", doc.Px.AsSpan().SequenceEqual(start) && doc.Layers.Length == 0);
+
+        // Gezeichnete Prüfbilder: Zauberstab, rote Augen, Horizont
+        var flat = new byte[400 * 300 * 4];
+        for (int y = 0; y < 300; y++) for (int x = 0; x < 400; x++)
+        {
+            int i = (y * 400 + x) * 4;
+            bool below = y > 150 + (x - 200) * Math.Tan(6 * Math.PI / 180), red = (x - 80) * (x - 80) + (y - 60) * (y - 60) < 100;
+            (flat[i], flat[i + 1], flat[i + 2], flat[i + 3]) = red ? ((byte)40, (byte)40, (byte)210, (byte)255) : below ? ((byte)40, (byte)90, (byte)40, (byte)255) : ((byte)220, (byte)200, (byte)180, (byte)255);
+        }
+        var test = new EditorDoc(Effects.Write(400, 300, flat, 1600));
+        var wand = test.WandMask(200, 280, 20);
+        Check("Zauberstab trifft genau die Fläche", wand[290 * 400 + 10] == 255 && wand[10 * 400 + 200] == 0 && wand[60 * 400 + 80] == 0
+            && wand.Count(v => v > 0) == Enumerable.Range(0, 120000).Count(i => flat[i * 4 + 1] == 90));
+        Check("Rote Augen korrigiert", test.RedEye(new(80, 60), 15) && test.Px[(60 * 400 + 80) * 4 + 2] <= 41 && !test.RedEye(new(300, 280), 10));
+        test.Straighten(-6);
+        int Edge(int x) { for (int y = 0; y < test.H; y++) if (test.Px[(y * test.W + x) * 4 + 1] < 145) return y; return -1; }
+        Check($"Horizont wird waagerecht ({Edge(20)} / {Edge(test.W - 20)})", Math.Abs(Edge(20) - Edge(test.W - 20)) <= 1);
+
+        // Ebenen, Drehen, Zuschneiden
+        ed.AddText("Sommer 2025", new Point(60, 60));
+        await ed.AddImage(Path.Combine(pics, "Klein.jpg"));
+        Check("Text und Bild als Ebenen", doc.Layers.Length == 2 && ed.LayerList.Items.Count == 3);
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "e2-ebenen.png"));
+        var project = Path.Combine(folder, "See.fotoprojekt");
+        await ed.SaveProject(project);
+        await ed.SaveProject(file);
+        Check("Projekt überschreibt kein Foto", Hash(file) == original && File.Exists(file + ".fotoprojekt") && Directory.GetFiles(folder, "*.tmp", SearchOption.AllDirectories).Length == 0);
+        var flatBefore = Effects.Read(doc.Flatten()).Data;
+        Check("Ebenen landen im fertigen Bild", !flatBefore.AsSpan().SequenceEqual(doc.Px));
+        doc.Turn(90); doc.Turn(-90);
+        Check("Drehen hin und zurück ist verlustfrei", doc.W == 900 && doc.Px.AsSpan().SequenceEqual(start) && Math.Abs(doc.Layers[0].X - 60) < 0.01);
+        doc.Crop(new Int32Rect(50, 40, 600, 400));
+        Check("Zuschneiden nimmt Ebenen mit", doc is { W: 600, H: 400 } && Math.Abs(doc.Layers[0].X - 10) < 0.01);
+        doc.Resize(300, 200);
+        Check("Größe ändern", doc is { W: 300, H: 200 } && ed.Picture.Source is BitmapSource { PixelWidth: 300 });
+
+        // Speichern
+        Check("Original wird nie überschrieben", !await ed.SaveTo(file) && !await ed.SaveTo(Path.Combine(pics, "Klein.jpg")) && Hash(file) == original);
+        var saved = Path.Combine(pics, "See_bearbeitet.jpg");
+        Check("Speichern als neue Datei mit Aufnahmedatum", await ed.SaveTo(saved) && Images.ReadInfo(saved) is { Width: 300, Height: 200 } i2 && i2.Taken == new DateTime(2025, 6, 1, 12, 0, 0) && !ed.IsDirty);
+        Check("Gespeichertes Bild erscheint in der Verwaltung", await Until(() => lib.Photos.Any(p => p.Name == "See_bearbeitet.jpg")));
+        Check("Erneut speichern ersetzt die eigene Bearbeitung", await ed.SaveTo(saved));
+        Check("Speichern als PNG", await ed.SaveTo(Path.Combine(pics, "See_bearbeitet.png")) && Images.ReadInfo(Path.Combine(pics, "See_bearbeitet.png")).Width == 300);
+        await ed.OpenProject(project);
+        doc = ed.Doc;
+        Check("Projekt öffnet mit änderbaren Ebenen", doc.Layers is [{ Text: "Sommer 2025" }, { Image: not null }] && Effects.Read(doc.Flatten()).Data.AsSpan().SequenceEqual(flatBefore));
+
+        // Großes Foto, wie es eine 24-Megapixel-Kamera liefert
+        var big = new EditorDoc(Demo.Paint(5, 6000, 4000));
+        var t = Stopwatch.StartNew();
+        await Task.Run(() => big.Filter(b => Effects.Adjust(b, 10, 10, 10)));
+        double adjust = t.Elapsed.TotalSeconds;
+        t.Restart();
+        var s = new EditorDoc.Stroke(big, BrushKind.Blur, 150, 0.3, 1);
+        for (int x = 1000; x <= 2000; x += 50) s.To(new(x, 2000));
+        s.End("Weich");
+        double paint = t.Elapsed.TotalSeconds;
+        Log.Add($"       24 Megapixel: Korrektur {adjust:0.00} s, langer Pinselstrich {paint:0.00} s");
+        Check("24 Megapixel: Korrektur unter 4 s, Pinselstrich unter 4 s", adjust < 4 && paint < 4);
+
+        Check("Original am Ende unverändert", Hash(file) == original);
+        ed.Doc.Dirty = false;
+        win.Close();
     }
 
     static async Task Large(string folder)

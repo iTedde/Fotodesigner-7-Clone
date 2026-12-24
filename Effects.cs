@@ -23,7 +23,7 @@ public static class Effects
         new("Kräftige Farben", s => Adjust(s, 0, 0, 60)),
         new("Mehr Kontrast", s => Adjust(s, 0, 40, 0)),
         new("Poster", s => Map(s, (r, g, b) => (Math.Round(r / 64) * 64, Math.Round(g / 64) * 64, Math.Round(b / 64) * 64))),
-        new("Weichzeichnen", Blur),
+        new("Weichzeichnen", s => Blur(s, Math.Max(1, s.PixelWidth / 150))),
     ];
 
     /// <summary>Werte jeweils von -100 bis 100.</summary>
@@ -70,10 +70,24 @@ public static class Effects
         return Write(src.PixelWidth, src.PixelHeight, d, stride);
     }
 
-    static BitmapSource Blur(BitmapSource src)
+    /// <summary>amount von -100 (weicher) bis 100 (schärfer).</summary>
+    public static BitmapSource Sharpen(BitmapSource src, double amount)
     {
         var (d, stride) = Read(src);
-        int w = src.PixelWidth, h = src.PixelHeight, rad = Math.Max(1, w / 150);
+        var (soft, _) = Read(Blur(src, Math.Max(1, src.PixelWidth / 900)));
+        double k = amount / 100 * (amount > 0 ? 1.5 : 1);
+        Parallel.For(0, src.PixelHeight, y =>
+        {
+            for (int i = y * stride, end = i + stride; i < end; i += 4)
+                for (int c = i; c < i + 3; c++) d[c] = Clamp(d[c] + (d[c] - soft[c]) * k + 0.5);
+        });
+        return Write(src.PixelWidth, src.PixelHeight, d, stride);
+    }
+
+    static BitmapSource Blur(BitmapSource src, int rad)
+    {
+        var (d, stride) = Read(src);
+        int w = src.PixelWidth, h = src.PixelHeight;
         for (int pass = 0; pass < 2; pass++)
         {
             d = Box(d, w, h, stride, rad, 4, stride);

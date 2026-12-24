@@ -8,6 +8,7 @@ namespace FotoStudio;
 public partial class MainWindow : Window
 {
     readonly Library _lib;
+    bool _leave; // Nachfrage im Editor ist beantwortet
 
     public MainWindow(Library lib)
     {
@@ -17,6 +18,7 @@ public partial class MainWindow : Window
         Manager.EditRequested += async p => await OpenEditor(p);
         Editor.PhotoPicked += async p => await OpenEditor(p);
         Editor.CloseRequested += OpenManager;
+        Editor.Saved += async path => { if (_lib.RootOf(Path.GetDirectoryName(path)!) is { } root) await _lib.ScanAsync(root); };
     }
 
     public async Task OpenEditor(Photo p)
@@ -46,7 +48,14 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (!Manager.ConfirmClose()) e.Cancel = true;
+        if (Editor.IsBusy) e.Cancel = true; // gerade wird gerechnet oder gespeichert
+        else if (!_leave && Editor.IsVisible && Editor.IsDirty)
+        {
+            // Speichern läuft im Hintergrund, deshalb erst abbrechen und danach erneut schließen.
+            e.Cancel = true;
+            Dispatcher.BeginInvoke(async () => { if (await Editor.AskLeave()) { _leave = true; Close(); _leave = false; } });
+        }
+        else if (!Manager.ConfirmClose()) e.Cancel = true;
         base.OnClosing(e);
     }
 

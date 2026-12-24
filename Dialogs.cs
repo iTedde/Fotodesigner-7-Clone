@@ -332,8 +332,11 @@ public class ExportWindow : Window
 }
 
 /// <summary>Erzeugt Druckseiten erst, wenn der Drucker sie anfordert.</summary>
-public class PhotoPaginator(List<Photo> photos, int perPage, Size page) : DocumentPaginator
+public class PhotoPaginator(IReadOnlyList<Func<int, System.Windows.Media.Imaging.BitmapSource>> photos, int perPage, Size page) : DocumentPaginator
 {
+    /// <summary>Lädt das Foto erst beim Drucken; der Parameter ist die größte nötige Kantenlänge.</summary>
+    public static Func<int, System.Windows.Media.Imaging.BitmapSource> Loader(Photo p) => px => Images.Load(p.FullPath, px, p.Rotation);
+
     public override bool IsPageCountValid => true;
     public override int PageCount => (photos.Count + perPage - 1) / perPage;
     public override Size PageSize { get; set; } = page;
@@ -354,7 +357,7 @@ public class PhotoPaginator(List<Photo> photos, int perPage, Size page) : Docume
                 var cell = new Rect(margin + i % cols * (cw + gap), margin + i / cols * (ch + gap), cw, ch);
                 i++;
                 System.Windows.Media.Imaging.BitmapSource img;
-                try { img = Images.Load(p.FullPath, perPage == 1 ? 3500 : 2000, p.Rotation); }
+                try { img = p(perPage == 1 ? 3500 : 2000); }
                 catch (Exception e) when (e is IOException or NotSupportedException or FileFormatException) { continue; }
                 if (img.PixelWidth > img.PixelHeight != cw > ch) img = Images.Rotate(img, 90); // Papier besser ausnutzen
                 double k = Math.Min(cw / img.PixelWidth, ch / img.PixelHeight), w = img.PixelWidth * k, h = img.PixelHeight * k;
@@ -367,7 +370,7 @@ public class PhotoPaginator(List<Photo> photos, int perPage, Size page) : Docume
 
 public class PrintWindow : Window
 {
-    public PrintWindow(List<Photo> photos)
+    public PrintWindow(IReadOnlyList<Func<int, System.Windows.Media.Imaging.BitmapSource>> photos)
     {
         Title = "Fotos drucken";
         SizeToContent = SizeToContent.WidthAndHeight;
