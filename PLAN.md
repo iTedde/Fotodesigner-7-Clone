@@ -1,0 +1,36 @@
+# Foto Studio – Plan
+
+Nachbau der Bedienung von MAGIX Photo Manager 10 und Photo Designer 7 in einer App für Windows 11.
+Nur für den privaten Gebrauch, mit eigenem Namen, eigenen Symbolen und eigenem Code.
+
+## Entscheidungen
+
+- C# mit WPF (.NET 10), deutsch, als Ordner mit EXE ohne Installation nutzbar
+- Klassischer Aufbau hat Vorrang vor moderner Optik; „Verwalten“ dunkelgrau, „Bearbeiten“ hellgrau
+- Alles lokal: kein Konto, kein Upload
+- Bis 100.000 Fotos (JPG, PNG, HEIC); RAW später
+- Originale werden nie verändert, Bearbeitungen als neue Datei daneben; Löschen nur in den Papierkorb
+- Sterne, Kategorien und Alben in einer Datenbank, mit automatischer Sicherung und Export
+- Fotos auf abgezogenen Platten bleiben als „nicht verbunden“ sichtbar
+- Eigene Projektdatei für Texte und Ebenen, nur auf ausdrückliches Speichern
+- Videos nur als Vorschaubild, Wiedergabe im Standardplayer; Drucken über den Windows-Dialog
+
+## Version 1
+
+**Verwalten:** Ordner, Fotos & Videos, Kalender, Kategorien, Datenbank, Alben, Dateiinformation, Vorschau,
+Filmstreifen/Miniaturen/Liste, Sterne, Suche, Vollbild-Diashow, Kameraimport, Optimieren
+
+**Bearbeiten:** Zuschneiden, Drehen, Helligkeit, Farbe, Schärfe, 1 Klick, rote Augen, Klonpinsel,
+Auswahl mit selektiver Korrektur, Text, einfache Ebenen, etwa zehn Effekte, Rückgängig
+
+**Version 2:** Gesichtserkennung, Duplikatsuche, Panorama, Kunstfilter, Objektentfernung, Stapelverarbeitung
+
+**Entfällt:** Brennen, Online-Album, Fotobestellung, Photoshop-Plug-ins
+
+## Stand
+
+1. Klickbarer Entwurf mit künstlichen Beispielbildern – fertig, wartet auf Freigabe
+2. Funktionen „Verwalten“
+3. Funktionen „Bearbeiten“
+
+Selbsttest: `FotoStudio.exe --selbsttest <Ordner>` (Ergebnis in `ergebnis.txt`, dazu Bildschirmfotos)

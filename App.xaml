@@ -1,0 +1,172 @@
+<Application x:Class="FotoStudio.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Application.Resources>
+    <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+    <!-- Verwalten: dunkelgrau mit Orange -->
+    <SolidColorBrush x:Key="MBack" Color="#565656"/>
+    <SolidColorBrush x:Key="MPanel" Color="#B4B4B4"/>
+    <LinearGradientBrush x:Key="MBar" EndPoint="0,1">
+      <GradientStop Color="#C4C4C4" Offset="0"/>
+      <GradientStop Color="#9C9C9C" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="Orange" EndPoint="0,1">
+      <GradientStop Color="#FFD35C" Offset="0"/>
+      <GradientStop Color="#F6A509" Offset="1"/>
+    </LinearGradientBrush>
+
+    <!-- Bearbeiten: hellgrau mit Blau -->
+    <SolidColorBrush x:Key="EBack" Color="#ECEDF1"/>
+    <SolidColorBrush x:Key="EWork" Color="#777777"/>
+    <SolidColorBrush x:Key="ELine" Color="#9FA3AD"/>
+
+    <Style x:Key="Ic" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{StaticResource IconFont}"/>
+      <Setter Property="FontSize" Value="17"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="IcBig" TargetType="TextBlock" BasedOn="{StaticResource Ic}">
+      <Setter Property="FontSize" Value="30"/>
+    </Style>
+
+    <Style x:Key="Flat" TargetType="Button">
+      <Setter Property="Padding" Value="7,4"/>
+      <Setter Property="Margin" Value="1"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="#1C1C1C"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="B" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1"
+                    CornerRadius="3" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="B" Property="BorderBrush" Value="#F6A509"/>
+                <Setter TargetName="B" Property="Background" Value="#40FFFFFF"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="B" Property="BorderBrush" Value="#2A6FD0"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="B" Property="Background" Value="#40000000"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.4"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="FlatToggle" TargetType="ToggleButton">
+      <Setter Property="Padding" Value="7,4"/>
+      <Setter Property="Margin" Value="1"/>
+      <Setter Property="Foreground" Value="#1C1C1C"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <Border x:Name="B" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                    CornerRadius="3" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="B" Property="BorderBrush" Value="#F6A509"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="B" Property="BorderBrush" Value="#2A6FD0"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="B" Property="Background" Value="{StaticResource Orange}"/>
+                <Setter TargetName="B" Property="BorderBrush" Value="#B87900"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="ToolToggle" TargetType="ToggleButton">
+      <Setter Property="Width" Value="36"/>
+      <Setter Property="Height" Value="31"/>
+      <Setter Property="Margin" Value="2,1"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <Border x:Name="B" Background="#F7F8FA" BorderBrush="#C9CCD4" BorderThickness="1" CornerRadius="2">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="B" Property="BorderBrush" Value="#3A86DB"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="B" Property="BorderBrush" Value="#1D4F94"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="B" Property="Background" Value="#8EC2F5"/>
+                <Setter TargetName="B" Property="BorderBrush" Value="#2A6FD0"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Reiterkopf links in "Verwalten" -->
+    <Style x:Key="AccHeader" TargetType="ToggleButton">
+      <Setter Property="Margin" Value="2,1"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <Border x:Name="B" Background="{StaticResource MBar}" BorderBrush="#3E3E3E" BorderThickness="1" CornerRadius="2" Padding="8,4">
+              <DockPanel>
+                <TextBlock x:Name="A" DockPanel.Dock="Right" Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="10" VerticalAlignment="Center"/>
+                <ContentPresenter VerticalAlignment="Center"/>
+              </DockPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="B" Property="BorderBrush" Value="#F6A509"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="B" Property="BorderBrush" Value="White"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="B" Property="Background" Value="{StaticResource Orange}"/>
+                <Setter TargetName="A" Property="Text" Value="&#xE70E;"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="PhotoItem" TargetType="ListBoxItem">
+      <Setter Property="Margin" Value="2"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="B" Background="Transparent" Padding="4" CornerRadius="2">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="B" Property="Background" Value="#50FFFFFF"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="B" Property="Background" Value="{StaticResource Orange}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Application.Resources>
+</Application>

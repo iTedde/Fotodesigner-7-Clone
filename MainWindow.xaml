@@ -1,0 +1,11 @@
+<Window x:Class="FotoStudio.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:FotoStudio"
+        Title="Foto Studio – Entwurf" Width="1280" Height="800" MinWidth="1000" MinHeight="640"
+        WindowStartupLocation="CenterScreen" UseLayoutRounding="True" FontFamily="Segoe UI" FontSize="12">
+  <Grid>
+    <l:ManagerView x:Name="Manager"/>
+    <l:EditorView x:Name="Editor" Visibility="Collapsed"/>
+  </Grid>
+</Window>
