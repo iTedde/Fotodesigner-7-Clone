@@ -172,7 +172,7 @@ public sealed partial class Library : IDisposable
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool GetVolumeInformation(string root, StringBuilder? name, int nameLen, out uint serial, out uint maxLen, out uint flags, StringBuilder? fs, int fsLen);
 
-    static uint SerialOf(string path) =>
+    internal static uint SerialOf(string path) =>
         Path.GetPathRoot(path) is { Length: 3 } root && GetVolumeInformation(root, null, 0, out var s, out _, out _, null, 0) ? s : 0;
 
     /// <summary>Prüft, welche Platten da sind, und findet sie auch unter neuem Laufwerksbuchstaben wieder.</summary>
@@ -294,7 +294,7 @@ public sealed partial class Library : IDisposable
 
     static string Key(string folder, string name) => folder + "\0" + name;
 
-    public static List<FileInfo> Enumerate(string path, bool recursive, List<string>? failed, CancellationToken ct = default)
+    public static List<FileInfo> Enumerate(string path, bool recursive, List<string>? failed, CancellationToken ct = default, string? also = null)
     {
         var files = new List<FileInfo>();
         var todo = new Stack<string>([path]);
@@ -305,7 +305,8 @@ public sealed partial class Library : IDisposable
             {
                 foreach (var e in new DirectoryInfo(dir).EnumerateFileSystemInfos("*", new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System }))
                 {
-                    if (e is FileInfo f) { if (Images.IsMedia(f.Name)) files.Add(f); }
+                    if (e is FileInfo f) { if (Images.IsMedia(f.Name) || also is not null && f.Extension.Equals(also, StringComparison.OrdinalIgnoreCase)) files.Add(f); }
+                    else if (e.Name.Equals(PhotoBackup.FolderName, StringComparison.OrdinalIgnoreCase)) { } // sonst erschiene jedes Foto doppelt
                     // Verknüpfte Ordner auslassen, sonst drohen Endlosschleifen.
                     else if (recursive && !(e.Attributes.HasFlag(FileAttributes.ReparsePoint) && e.LinkTarget is not null)) todo.Push(e.FullName);
                 }

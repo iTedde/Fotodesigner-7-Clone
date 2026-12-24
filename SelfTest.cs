@@ -64,6 +64,7 @@ static class SelfTest
             if (part is "" or "gesichter") await FacesPart(folder);
             if (part is "" or "raw") await RawPart(folder);
             if (part is "" or "collage") await CollagePart(folder);
+            if (part is "" or "sichern") await BackupPart(folder);
             Log.Add($"       Dauer {t.Elapsed.TotalSeconds:0} s");
         }
         catch (Exception ex) { _failed++; Log.Add("FEHLER " + ex); }
@@ -820,6 +821,133 @@ static class SelfTest
     }
 
     /// <summary>Fotografiert eine gemalte Rundum-Szene mit bekannter Kamera; das Panorama muss dieselbe Szene wieder ergeben.</summary>
+    static async Task BackupPart(string folder)
+    {
+        string pics = Path.Combine(folder, "Bilder"), more = Path.Combine(folder, "Zweite"), usb = Path.Combine(folder, "Platte");
+        for (int i = 0; i < 6; i++) Demo.WriteJpeg(Path.Combine(pics, i < 3 ? "" : "Größe & Ähnliches", $"B_{i}.jpg"), i, new DateTime(2024, 7, 1 + i));
+        Demo.WriteJpeg(Path.Combine(more, "B_0.jpg"), 9, new DateTime(2025, 1, 1));
+        File.WriteAllText(Path.Combine(pics, "Notiz.txt"), "kein Foto");
+        File.WriteAllText(Path.Combine(pics, "Karte.fotoprojekt"), "Projekt");
+        File.WriteAllBytes(Path.Combine(pics, "Film.mp4"), new byte[3_000_000]);
+        foreach (var f in Directory.GetFiles(pics)) File.SetLastWriteTime(f, new DateTime(2024, 1, 15, 12, 0, 1));
+        var before = Directory.GetFiles(folder, "*", SearchOption.AllDirectories).ToDictionary(f => f, Hash);
+        Directory.CreateDirectory(usb);
+        File.WriteAllText(Path.Combine(usb, "Fremd.txt"), "gehört jemand anderem");
+        uint disk = Library.SerialOf(folder);
+        var a = new Root { Path = pics, Serial = disk, Online = true };
+        var b = new Root { Path = more, Serial = disk, Online = true };
+        var away = new Root { Path = @"X:\Weg", Serial = 5 };
+        string dir = PhotoBackup.DirFor(usb);
+        PhotoBackup.Plan Look(params Root[] r) => PhotoBackup.Compare(r, dir, _ => false);
+        PhotoBackup.Result Copy(PhotoBackup.Plan p, CancellationToken ct = default) => PhotoBackup.Run(p, f => File.WriteAllText(f, "db"), null, ct);
+        string At(string source) => Path.Combine(dir, "Laufwerk " + char.ToUpper(source[0]), source[3..]);
+        List<string> Kept() => Directory.GetFiles(usb, "*", SearchOption.AllDirectories).ToList();
+
+        var plan = Look(a, b, away);
+        Check($"Sichern: Vergleich zählt Fotos, Videos, Projekte ({plan.Total}, {plan.Bytes} Bytes)", plan is { Total: 9, Todo.Count: 9 } && plan.Offline.Single() == away.Path && !Directory.Exists(dir));
+        var r1 = Copy(plan);
+        Check("Sichern: alles kopiert, Inhalt und Datum gleich", r1 is { Copied: 9, Errors.Count: 0 } && plan.Todo.All(t => Hash(At(t.Source)) == before[t.Source] && File.GetLastWriteTimeUtc(At(t.Source)) == File.GetLastWriteTimeUtc(t.Source)));
+        Check("Sichern: Sterne und Anleitung dabei", Directory.GetFiles(Path.Combine(dir, "Sterne und Alben")).Length == 1 && File.Exists(Path.Combine(dir, "So geht das Zurückholen.txt")));
+        Check("Sichern: beim zweiten Mal gibt es nichts zu tun", Look(a, b).Todo.Count == 0);
+
+        // Zeitstempel: FAT rundet und verschiebt um eine Stunde; ganz falsche Zeit führt nur zum Nachprüfen
+        string one = Path.Combine(pics, "B_1.jpg"), two = Path.Combine(pics, "B_2.jpg");
+        File.SetLastWriteTimeUtc(At(one), File.GetLastWriteTimeUtc(one).AddSeconds(3601));
+        Check("Sichern: Sommerzeit auf FAT-Platten stört nicht", Look(a, b).Todo.Count == 0);
+        File.SetLastWriteTimeUtc(At(one), DateTime.UtcNow);
+        int count = Kept().Count;
+        var r2 = Copy(Look(a, b));
+        Check("Sichern: gleicher Inhalt mit anderer Zeit wird nicht doppelt kopiert", r2 is { Copied: 0, Already: 1 } && Kept().Count == count + 1 && Look(a, b).Todo.Count == 0); // +1 = Sterne
+
+        // Geändert und gelöscht: Die alte Fassung bleibt
+        var old = Hash(At(two));
+        Demo.WriteJpeg(two, 77, new DateTime(2024, 7, 9));
+        File.Delete(one);
+        var r3 = Copy(Look(a, b));
+        string second = At(two).Replace("B_2.jpg", "B_2 (Fassung 2).jpg");
+        Check("Sichern: geändertes Foto kommt daneben, altes bleibt", r3.Copied == 1 && Hash(At(two)) == old && Hash(second) == Hash(two));
+        Check("Sichern: am Computer gelöschtes Foto bleibt gesichert", Hash(At(one)) == before[one]);
+        Check("Sichern: danach ist wieder alles gleich", Look(a, b).Todo.Count == 0);
+        Demo.WriteJpeg(two, 78, new DateTime(2024, 7, 10));
+        Copy(Look(a, b));
+        Check("Sichern: dritte Fassung", Hash(second.Replace("Fassung 2", "Fassung 3")) == Hash(two) && Hash(At(two)) == old && Look(a, b).Todo.Count == 0);
+
+        // Störungen
+        Demo.WriteJpeg(Path.Combine(pics, "Neu_1.jpg"), 20, DateTime.Now);
+        Demo.WriteJpeg(Path.Combine(pics, "Neu_2.jpg"), 21, DateTime.Now);
+        using (new FileStream(Path.Combine(pics, "Neu_1.jpg"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var r4 = Copy(Look(a, b));
+            Check("Sichern: gesperrte Datei wird gemeldet, der Rest läuft weiter", r4 is { Copied: 1, Errors.Count: 1 } && r4.Errors[0].Contains("Neu_1.jpg"));
+        }
+        var big = Path.Combine(pics, "Gross.mp4");
+        File.WriteAllBytes(big, new byte[60_000_000]);
+        var stop = new CancellationTokenSource();
+        var r5 = PhotoBackup.Run(Look(a, b), _ => { }, new Now<(int, long)>(p => { if (p.Item2 > 20_000_000) stop.Cancel(); }), stop.Token);
+        Check("Sichern: Anhalten mitten in einem Film hinterlässt nichts Halbes", r5.Canceled && !File.Exists(At(big)) && !Kept().Any(f => f.EndsWith(".kopie")));
+        var time = Stopwatch.StartNew();
+        Check("Sichern: danach geht es weiter", Copy(Look(a, b)).Copied >= 1 && Hash(At(big)) == Hash(big));
+        Log.Add($"       60 MB kopieren und prüfen: {time.Elapsed.TotalSeconds:0.00} s");
+        Demo.WriteJpeg(Path.Combine(pics, "Neu_3.jpg"), 22, DateTime.Now);
+        var gone = Look(a);
+        var hidden = usb + "_weg";
+        Directory.Move(usb, hidden);
+        File.WriteAllText(usb, ""); // Platte ist nicht mehr beschreibbar
+        bool refused = false;
+        try { Copy(gone); } catch (IOException) { refused = true; }
+        File.Delete(usb);
+        Directory.Move(hidden, usb);
+        Check("Sichern: nicht beschreibbare Platte wird gemeldet", refused);
+        Check("Sichern: Fremdes auf der Platte unberührt", File.ReadAllText(Path.Combine(usb, "Fremd.txt")).StartsWith("gehört"));
+
+        // Laufwerksbuchstaben
+        var drives = new Dictionary<uint, string>();
+        string Top(char letter, uint serial) => PhotoBackup.TopFolder(new Root { Path = letter + @":\Fotos", Serial = serial }, drives, _ => false);
+        Check("Sichern: Platten werden an der Kennung erkannt", Top('E', 1) == "Laufwerk E" && Top('F', 1) == "Laufwerk E" && Top('E', 2) == "Laufwerk E 2" && Top('E', 2) == "Laufwerk E 2" && Top('G', 0) == "Laufwerk G");
+        Check("Sichern: Windows-Platte wird nicht als Ziel angeboten", PhotoBackup.DiskOf(folder) >= 0 && PhotoBackup.SameDisk(folder, folder) && PhotoBackup.FindDrives().All(d => !d.Path.StartsWith(Path.GetPathRoot(Environment.SystemDirectory)!)));
+
+        // Fenster mit echter Sammlung
+        var lib = new Library(Path.Combine(folder, "DatenSichern"));
+        await lib.StartAsync();
+        await lib.AddRootAsync(pics);
+        await lib.AddRootAsync(usb);
+        Check("Sichern: Sicherung erscheint nicht als doppelte Fotos", lib.Photos.Count(p => p.Name == "Neu_2.jpg") == 1);
+        await lib.RemoveRootAsync(lib.Roots.Single(r => r.Path == usb));
+        lib.SetRating([lib.Photos.First(p => p.Name == "Neu_2.jpg")], 5);
+        var win = new BackupWindow(lib);
+        win.Show();
+        await Until(() => win.Info.StartsWith("Bitte jetzt") || win.Ready); // erste Suche nach Laufwerken
+        await win.CompareAsync(usb, false);
+        Check($"Sichern: Fenster nennt, was fehlt, und warnt vor derselben Platte ({win.Info.Split((char)10)[0]})", win.Ready && win.Info.StartsWith("Noch nicht gesichert: 1 von ") && win.Info.Contains("derselben Festplatte"));
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "sichern-1.png"));
+        Demo.WriteJpeg(Path.Combine(pics, "Neu_5.jpg"), 24, DateTime.Now);
+        await win.RunAsync();
+        Check("Sichern: Kopie auf derselben Platte gilt nicht als vollständige Sicherung", win.Info.StartsWith("Fertig!") && Settings.Current.LastBackup is null);
+        win.SameDisk = (_, _) => false;
+        await win.CompareAsync(usb, false);
+        await win.RunAsync();
+        Check("Sichern: Fenster meldet Fertig und merkt sich das Datum", win.Info.StartsWith("Fertig!") && win.Result is { Copied: 1 } && Settings.Current.LastBackup > DateTime.Now.AddMinutes(-1));
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "sichern-2.png"));
+        var saved = Directory.GetFiles(Path.Combine(dir, "Sterne und Alben"), "*.db").MaxBy(f => new FileInfo(f).Length)!; // die übrigen sind Attrappen von oben
+        var restored = Path.Combine(folder, "DatenZurueck");
+        Directory.CreateDirectory(restored);
+        File.Copy(saved, Path.Combine(restored, "fotostudio.db"));
+        using (var again = new Library(restored)) Check("Sichern: Sterne lassen sich aus der Sicherung zurückholen", again.Photos.First(p => p.Name == "Neu_2.jpg").Rating == 5);
+        Demo.WriteJpeg(Path.Combine(pics, "Neu_4.jpg"), 23, DateTime.Now);
+        win.Free = _ => 1000;
+        await win.CompareAsync(usb, false);
+        await win.RunAsync();
+        Check("Sichern: zu wenig Platz wird vorher gemeldet", win.Info.Contains("nicht genug Platz") && win.Result is null);
+        win.Close();
+        Check("Sichern: Fenster schließt", !win.IsVisible);
+        before.Remove(one); before.Remove(two);
+        Check("Sichern: Originale unverändert", before.All(x => Hash(x.Key) == x.Value));
+        lib.Dispose();
+    }
+
+    /// <summary>Meldet sofort im rechnenden Thread, anders als Progress.</summary>
+    sealed class Now<T>(Action<T> to) : IProgress<T> { public void Report(T value) => to(value); }
+
     static async Task CollagePart(string folder)
     {
         // Anordnung: viele Mischungen, immer alles auf der Seite, nichts überdeckt oder verzerrt

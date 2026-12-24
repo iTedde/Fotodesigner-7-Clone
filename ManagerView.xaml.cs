@@ -967,6 +967,8 @@ public partial class ManagerView : UserControl
         Status.Text = w.Summary;
     }
 
+    void OpenBackup(object s, RoutedEventArgs e) => new BackupWindow(_lib) { Owner = Win }.ShowDialog();
+
     void FindDuplicates(object s, RoutedEventArgs e) => new DuplicateWindow(_lib) { Owner = Win }.ShowDialog();
 
     void Export(object s, RoutedEventArgs e)

@@ -41,6 +41,8 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <!-- Neun Knöpfe sollen auch in ein kleines Fenster passen -->
+    <Style x:Key="EasyNarrow" TargetType="Button" BasedOn="{StaticResource Easy}"><Setter Property="Width" Value="76"/><Setter Property="Padding" Value="0,2"/></Style>
     <ContextMenu x:Key="PhotoMenu" Opened="PhotoMenuOpened"/>
   </UserControl.Resources>
 
@@ -49,14 +51,15 @@
     <Border x:Name="EasyBar" DockPanel.Dock="Top" Background="{StaticResource MBar}" BorderBrush="#6E6E6E" BorderThickness="0,0,0,1" Visibility="Collapsed">
       <DockPanel LastChildFill="False">
         <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" FontSize="12" Click="MoreFunctions" ToolTip="Zeigt alle Funktionen des Programms"><StackPanel><TextBlock Style="{StaticResource Ic}" Text="&#xE712;"/><TextBlock Text="Mehr" HorizontalAlignment="Center"/><TextBlock Text="Funktionen" HorizontalAlignment="Center"/></StackPanel></Button>
-        <Button Style="{StaticResource Easy}" Click="Import" ToolTip="Fotos vom Handy oder von der Kamera auf den Computer kopieren"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE722;" Foreground="#1E4F86"/><TextBlock Text="Fotos holen" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
-        <Button Style="{StaticResource Easy}" Click="OpenInEditor" ToolTip="Das große Foto verbessern, zuschneiden oder beschriften"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE790;" Foreground="#A34700"/><TextBlock Text="Bearbeiten" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
-        <Button Style="{StaticResource Easy}" Click="Rotate" Tag="90" ToolTip="Foto nach rechts drehen"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE7AD;" Foreground="#2A2A2A"/><TextBlock Text="Drehen" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
-        <Button Style="{StaticResource Easy}" Click="Print" ><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE749;" Foreground="#2A2A2A"/><TextBlock Text="Drucken" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
-        <Button Style="{StaticResource Easy}" Click="StartSlideshow" ToolTip="Alle Fotos dieses Ordners groß zeigen, Esc beendet"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE786;" Foreground="#2C6B2F"/><TextBlock Text="Diashow" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
-        <Button x:Name="EasyCollage" Style="{StaticResource Easy}" Click="OpenCollage" ToolTip="Mehrere Fotos auf einer Seite zusammenstellen"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xF0E2;" Foreground="#6A3FB5"/><TextBlock Text="Collage" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
-        <Button Style="{StaticResource Easy}" Click="Delete" ToolTip="Foto in den Papierkorb legen"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE74D;" Foreground="#B01E10"/><TextBlock Text="Löschen" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
-        <Button Style="{StaticResource Easy}" Click="ShowHelp" ><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE897;" Foreground="#1E4F86"/><TextBlock Text="Hilfe" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource EasyNarrow}" Click="Import" ToolTip="Fotos vom Handy oder von der Kamera auf den Computer kopieren"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE722;" Foreground="#1E4F86"/><TextBlock Text="Fotos holen" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource EasyNarrow}" Click="OpenInEditor" ToolTip="Das große Foto verbessern, zuschneiden oder beschriften"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE790;" Foreground="#A34700"/><TextBlock Text="Bearbeiten" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource EasyNarrow}" Click="Rotate" Tag="90" ToolTip="Foto nach rechts drehen"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE7AD;" Foreground="#2A2A2A"/><TextBlock Text="Drehen" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource EasyNarrow}" Click="Print" ><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE749;" Foreground="#2A2A2A"/><TextBlock Text="Drucken" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource EasyNarrow}" Click="StartSlideshow" ToolTip="Alle Fotos dieses Ordners groß zeigen, Esc beendet"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE786;" Foreground="#2C6B2F"/><TextBlock Text="Diashow" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button x:Name="EasyCollage" Style="{StaticResource EasyNarrow}" Click="OpenCollage" ToolTip="Mehrere Fotos auf einer Seite zusammenstellen"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xF0E2;" Foreground="#6A3FB5"/><TextBlock Text="Collage" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource EasyNarrow}" Click="Delete" ToolTip="Foto in den Papierkorb legen"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE74D;" Foreground="#B01E10"/><TextBlock Text="Löschen" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button x:Name="EasyBackup" Style="{StaticResource EasyNarrow}" Click="OpenBackup" ToolTip="Alle neuen Fotos auf eine USB-Festplatte kopieren"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE88E;" Foreground="#2C6B2F"/><TextBlock Text="Sichern" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource EasyNarrow}" Click="ShowHelp" ><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE897;" Foreground="#1E4F86"/><TextBlock Text="Hilfe" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
       </DockPanel>
     </Border>
     <Border x:Name="EasyBottom" DockPanel.Dock="Bottom" Background="{StaticResource MBar}" Padding="6,4" Visibility="Collapsed">
@@ -78,6 +81,7 @@
           <MenuItem Header="Ordner hinzufügen…" Click="AddFolder"/>
           <MenuItem Header="Importieren…" Click="Import"/>
           <MenuItem Header="Exportieren…" Click="Export"/>
+          <MenuItem Header="Fotos sichern…" Click="OpenBackup"/>
           <MenuItem Header="Drucken…" InputGestureText="Strg+P" Click="Print"/>
           <Separator/>
           <MenuItem Header="Beenden" Click="Exit"/>

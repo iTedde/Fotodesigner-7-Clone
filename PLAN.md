@@ -11,6 +11,7 @@ Nur für den privaten Gebrauch, mit eigenem Namen, eigenen Symbolen und eigenem 
 - Bis 100.000 Fotos (JPG, PNG, HEIC); bei RAW wird das enthaltene, von der Kamera entwickelte JPG benutzt; ist es klein, entwickelt Windows zum Bearbeiten
 - Originale werden nie verändert, Bearbeitungen als neue Datei daneben; Löschen nur in den Papierkorb
 - Sterne, Kategorien und Alben in einer Datenbank, mit automatischer Sicherung und Export
+- Fotosicherung auf eine andere Festplatte als gewöhnliche Dateien; dort wird nie etwas gelöscht oder überschrieben
 - Fotos auf abgezogenen Platten bleiben als „nicht verbunden“ sichtbar
 - Eigene Projektdatei für Texte und Ebenen, nur auf ausdrückliches Speichern
 - Gesichtserkennung nur lokal und erst nach Start von Hand; Gesichter und Namen lassen sich komplett löschen
@@ -28,7 +29,7 @@ Filmstreifen/Miniaturen/Liste, Sterne, Suche, Vollbild-Diashow, Kameraimport, Op
 **Bearbeiten:** Zuschneiden, Drehen, Helligkeit, Farbe, Schärfe, 1 Klick, rote Augen, Klonpinsel,
 Auswahl mit selektiver Korrektur, Text, einfache Ebenen, etwa zehn Effekte, Rückgängig
 
-**Version 2:** Duplikatsuche (fertig), Stapelverarbeitung (fertig), Gesichtserkennung (fertig), Panorama (fertig), Kunstfilter (fertig), Objektentfernung (fertig), Foto-Collage (fertig)
+**Version 2:** Duplikatsuche (fertig), Stapelverarbeitung (fertig), Gesichtserkennung (fertig), Panorama (fertig), Kunstfilter (fertig), Objektentfernung (fertig), Foto-Collage (fertig), Fotos sichern (fertig)
 
 **Entfällt:** Brennen, Online-Album, Fotobestellung, Photoshop-Plug-ins
 
@@ -40,4 +41,4 @@ Auswahl mit selektiver Korrektur, Text, einfache Ebenen, etwa zehn Effekte, Rüc
 
 Daten (Datenbank, Vorschaubilder, Sicherungen, fehler.log): `%LOCALAPPDATA%\FotoStudio`
 
-Selbsttest: `FotoStudio.exe --selbsttest <neuer Ordner> [alltag|editor|gross|doppelt|stapel|einfach|panorama|gesichter|raw|collage]` (Ergebnis in `ergebnis.txt`, dazu Bildschirmfotos)
+Selbsttest: `FotoStudio.exe --selbsttest <neuer Ordner> [alltag|editor|gross|doppelt|stapel|einfach|panorama|gesichter|raw|collage|sichern]` (Ergebnis in `ergebnis.txt`, dazu Bildschirmfotos)
