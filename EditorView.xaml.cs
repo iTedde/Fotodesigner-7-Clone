@@ -20,17 +20,18 @@ public partial class EditorView : UserControl
     record StripItem(string Name, BitmapSource Thumb, Effect Effect);
     /// <summary>Zeile der Ebenenliste; Id leer = Hintergrund.</summary>
     record LayerRow(Guid Id, string Title, bool Visible, bool CanHide);
-    record Tool(string Name, string Glyph, string Color, string Hint);
+    record Tool(string Name, string Glyph, string Color, string Hint, string EasyHint = "");
 
     static readonly Tool[] ToolSet =
     [
-        new("Verschieben", "\uE8B0", "#333333", "Texte und eingefügte Bilder mit der Maus verschieben, Doppelklick ändert einen Text"),
+        new("Verschieben", "\uE8B0", "#333333", "Texte und eingefügte Bilder mit der Maus verschieben, Doppelklick ändert einen Text", "Links auswählen, was du machen möchtest."),
         new("Auswahl", "\uEF20", "#333333", "Rechteck aufziehen. Effekte und Pinsel wirken danach nur dort."),
         new("Zauberstab", "\u2726", "#333333", "Fläche mit ähnlicher Farbe anklicken"),
-        new("Zuschneiden", "\uE7A8", "#1E5FA8", "Ausschnitt aufziehen, dann „Zuschneiden“ oder Eingabetaste"),
-        new("Horizont", "\uE7AD", "#1E5FA8", "Linie entlang des Horizonts oder einer senkrechten Kante ziehen"),
-        new("Text", "\uE8D2", "#111111", "Ins Bild klicken und schreiben"),
-        new("Rote Augen", "\uE7B3", "#C0392B", "Kreis über die rote Pupille legen und klicken"),
+        new("Zuschneiden", "\uE7A8", "#1E5FA8", "Ausschnitt aufziehen, dann „Zuschneiden“ oder Eingabetaste", "Mit gedrückter Maustaste einen Rahmen um den Ausschnitt ziehen, dann auf „Zuschneiden“ klicken."),
+        new("Horizont", "\uE7AD", "#1E5FA8", "Linie entlang des Horizonts oder einer senkrechten Kante ziehen", "Mit gedrückter Maustaste eine Linie ziehen, die eigentlich gerade sein müsste, zum Beispiel am Horizont."),
+        new("Text", "\uE8D2", "#111111", "Ins Bild klicken und schreiben. Texte lassen sich mit der Maus verschieben.", "Ins Bild klicken und schreiben. Danach neben den Text klicken. Verschieben: Text mit der Maus ziehen."),
+        new("Rote Augen", "\uE7B3", "#C0392B", "Kreis über die rote Pupille legen und klicken", "Den Kreis genau über das rote Auge halten und klicken."),
+        new("Fleck entfernen", "\uE75C", "#2C6B2F", "Kreis über den Fleck legen und klicken, die Umgebung füllt ihn auf", "Den Kreis über den Fleck halten und klicken. Der Kreis soll etwas größer als der Fleck sein."),
         new("Weichzeichnen/Schärfen", "\uEB42", "#2A8FD0", "Über die Stelle malen"),
         new("Aufhellen/Abdunkeln", "\uE706", "#C78A00", "Über die Stelle malen"),
         new("Klonpinsel", "\uE8C8", "#2C6B2F", "Alt + Klick auf eine saubere Stelle, dann über den Fleck malen"),
@@ -90,8 +91,64 @@ public partial class EditorView : UserControl
             m.Click += async (_, _) => await ApplyEffect(fx);
             EffectMenu.Items.Add(m);
         }
+        BuildEasyTools();
         _adjustTimer.Tick += (_, _) => { _adjustTimer.Stop(); ShowAdjustPreview(); };
         SelectTool("Verschieben");
+    }
+
+    // ---- Einfacher Modus ----
+
+    void BuildEasyTools()
+    {
+        void Add(string text, string glyph, Action click, string? tool = null)
+        {
+            var content = new StackPanel { Orientation = Orientation.Horizontal, Width = 144 };
+            content.Children.Add(new TextBlock { Style = (Style)FindResource("Ic"), Text = glyph, Width = 30, Foreground = Brushes.SteelBlue });
+            content.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
+            ButtonBase b = tool is null ? new ToggleButton() : new RadioButton { GroupName = "easy", Tag = tool };
+            b.Style = (Style)FindResource("EasyTool");
+            if (glyph == "\u2220") ((TextBlock)content.Children[0]).FontFamily = new FontFamily("Segoe UI Symbol");
+            b.Content = content;
+            AutomationProperties.SetName(b, text);
+            b.Click += (_, _) => { if (tool is null) ((ToggleButton)b).IsChecked = false; click(); };
+            EasyTools.Children.Add(b);
+        }
+        void Pick(string name) { CloseAdjust(); SelectTool(name); }
+        Add("Heller, Farbe", "\uE706", OpenAdjustPanel);
+        Add("Zuschneiden", "\uE7A8", () => Pick("Zuschneiden"), "Zuschneiden");
+        Add("Drehen", "\uE7AD", () => Direct("Gedreht", () => _doc.Turn(90)));
+        Add("Gerade rücken", "\u2220", () => Pick("Horizont"), "Horizont");
+        Add("Rote Augen", "\uE7B3", () => Pick("Rote Augen"), "Rote Augen");
+        Add("Fleck entfernen", "\uE75C", () => Pick("Fleck entfernen"), "Fleck entfernen");
+        Add("Text schreiben", "\uE8D2", () => Pick("Text"), "Text");
+        Add("Effekte", "\uE790", () => { BottomStrip.Visibility = BottomStrip.IsVisible ? Visibility.Collapsed : Visibility.Visible; Dispatcher.BeginInvoke(Fit, DispatcherPriority.Loaded); });
+    }
+
+    static bool Easy => !Settings.Current.Advanced;
+
+    public void ApplyMode()
+    {
+        EndTextEdit();
+        Visibility more = Easy ? Visibility.Collapsed : Visibility.Visible;
+        MenuBar.Visibility = IconBar.Visibility = StripSwitch.Visibility = more;
+        EasyBar.Visibility = Easy ? Visibility.Visible : Visibility.Collapsed;
+        CloseAdjust();
+        PanelsChanged(this, new());
+        SelectTool("Verschieben");
+        BuildOptions();
+    }
+
+    void Nearer(object s, RoutedEventArgs e) => Zoom.Value = Math.Min(400, Zoom.Value * 1.5);
+
+    public string LastSaved => _lastSaved;
+
+    /// <summary>Speichert ohne Rückfrage neben dem Original; mehrfaches Speichern aktualisiert dieselbe neue Datei.</summary>
+    public async Task<bool> SaveEasy()
+    {
+        var path = _lastSaved != "" ? _lastSaved : Images.FreeName(SourceFolder, Path.GetFileNameWithoutExtension(_source) + "_bearbeitet.jpg");
+        if (!await SaveTo(path)) return false;
+        Status.Text = $"Gespeichert als „{Path.GetFileName(path)}“. Dein Original ist unverändert.";
+        return true;
     }
 
     public void SelectTool(string name) => Tools.Children.OfType<RadioButton>().First(b => ((Tool)b.Tag).Name == name).IsChecked = true;
@@ -140,7 +197,7 @@ public partial class EditorView : UserControl
 
     void UpdateButtons()
     {
-        UndoButton.IsEnabled = _doc.UndoName is not null;
+        UndoButton.IsEnabled = EasyUndo.IsEnabled = _doc.UndoName is not null;
         RedoButton.IsEnabled = _doc.RedoName is not null;
         UndoButton.ToolTip = $"Rückgängig: {_doc.UndoName ?? "nichts"} (Strg+Z)";
         RedoButton.ToolTip = $"Wiederholen: {_doc.RedoName ?? "nichts"} (Strg+Y)";
@@ -210,8 +267,8 @@ public partial class EditorView : UserControl
             for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) _smallMask[y * w + x] = m[(int)((long)y * _doc.H / h) * _doc.W + (int)((long)x * _doc.W / w)];
         }
         ABright.Value = AContrast.Value = ASat.Value = ASharp.Value = 0;
-        AdjustScope.Text = _doc.Mask is null ? "Wirkt auf das ganze Bild. Mit „Auswahl“ oder „Zauberstab“ kannst du es vorher eingrenzen." : "Wirkt nur auf den ausgewählten Bereich.";
-        ToolColumn.Visibility = Options.Visibility = Visibility.Collapsed;
+        AdjustScope.Text = Easy ? "" : _doc.Mask is null ? "Wirkt auf das ganze Bild. Mit „Auswahl“ oder „Zauberstab“ kannst du es vorher eingrenzen." : "Wirkt nur auf den ausgewählten Bereich.";
+        ToolColumn.Visibility = EasyColumn.Visibility = Options.Visibility = Visibility.Collapsed;
         AdjustPanel.Visibility = Visibility.Visible;
     }
 
@@ -267,7 +324,9 @@ public partial class EditorView : UserControl
         _small = null;
         PreviewImage.Source = null;
         PreviewImage.Visibility = AdjustPanel.Visibility = Visibility.Collapsed;
-        ToolColumn.Visibility = Options.Visibility = Visibility.Visible;
+        Options.Visibility = Visibility.Visible;
+        ToolColumn.Visibility = Easy ? Visibility.Collapsed : Visibility.Visible;
+        EasyColumn.Visibility = Easy ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // Diese Schritte messen Ebenen aus und laufen deshalb auf dem UI-Thread.
@@ -304,6 +363,7 @@ public partial class EditorView : UserControl
     {
         EndTextEdit();
         _tool = t;
+        foreach (var r in EasyTools.Children.OfType<RadioButton>()) r.IsChecked = (string)r.Tag == t.Name;
         DragRect.Visibility = BrushRing.Visibility = SourceRing.Visibility = Visibility.Collapsed;
         _crop = null;
         Work.Cursor = t.Name switch { "Verschieben" => null, "Text" => Cursors.IBeam, _ => Cursors.Cross };
@@ -314,24 +374,25 @@ public partial class EditorView : UserControl
     void BuildOptions()
     {
         Options.Children.Clear();
-        Options.Children.Add(new TextBlock { Text = _tool.Name, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 14, 0) });
+        if (Easy) Options.Children.Add(new TextBlock { Text = _tool.EasyHint, FontSize = 14, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 3, 14, 3) });
+        else Options.Children.Add(new TextBlock { Text = _tool.Name, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 14, 0) });
         switch (_tool.Name)
         {
             case "Verschieben" when SelectedLayer is { } l: LayerOptions(l); break;
             case "Auswahl": SelectOptions(); break;
             case "Zauberstab": Slide("Toleranz", 0, 100, _tolerance, v => _tolerance = v); SelectOptions(); break;
             case "Zuschneiden":
-                Choice(["Freies Format", "Wie Original", "1 : 1", "4 : 3", "3 : 2 (10 × 15 cm)", "16 : 9"], _aspect, i => _aspect = i);
+                if (!Easy) Choice(["Freies Format", "Wie Original", "1 : 1", "4 : 3", "3 : 2 (10 × 15 cm)", "16 : 9"], _aspect, i => _aspect = i);
                 Press("Zuschneiden", ApplyCrop);
                 break;
             case "Text": TextOptions(); break;
-            case "Rote Augen": BrushSlider(); break;
+            case "Rote Augen" or "Fleck entfernen": BrushSlider(); break;
             case "Weichzeichnen/Schärfen": Choice(["Weichzeichnen", "Schärfen"], _second ? 1 : 0, i => _second = i == 1); BrushSlider(); Slide("Stärke", 5, 100, _strength, v => _strength = v); break;
             case "Aufhellen/Abdunkeln": Choice(["Aufhellen", "Abdunkeln"], _second ? 1 : 0, i => _second = i == 1); BrushSlider(); Slide("Stärke", 5, 100, _strength, v => _strength = v); break;
             case "Klonpinsel": BrushSlider(); Slide("Weiche Kante", 0, 100, _soft, v => _soft = v); break;
             case "Pinsel": BrushSlider(); Slide("Weiche Kante", 0, 100, _soft, v => _soft = v); Slide("Deckkraft", 5, 100, _strength, v => _strength = v); break;
         }
-        Options.Children.Add(new TextBlock { Text = _tool.Hint, VerticalAlignment = VerticalAlignment.Center, Margin = new(12, 0, 0, 0), Foreground = Brushes.DimGray });
+        if (!Easy) Options.Children.Add(new TextBlock { Text = _tool.Hint, VerticalAlignment = VerticalAlignment.Center, Margin = new(12, 0, 0, 0), Foreground = Brushes.DimGray });
     }
 
     void Slide(string label, double min, double max, double value, Action<double> set)
@@ -364,7 +425,7 @@ public partial class EditorView : UserControl
         Options.Children.Add(c);
     }
 
-    void BrushSlider() => Slide("Pinselgröße", 1, 100, _brush, v => _brush = v);
+    void BrushSlider() => Slide(Easy ? "Größe des Kreises" : "Pinselgröße", 1, 100, _brush, v => _brush = v);
 
     void SelectOptions()
     {
@@ -375,6 +436,19 @@ public partial class EditorView : UserControl
 
     void TextOptions()
     {
+        if (Easy)
+        {
+            Slide("Größe", 1, 40, _textPercent, v => { _textPercent = v; ChangeText("Textgröße", l => l with { Size = TextSize }, "size"); });
+            foreach (var (name, c) in new[] { ("Weiß", Colors.White), ("Schwarz", Colors.Black), ("Gelb", Colors.Gold), ("Rot", Colors.Red), ("Blau", Colors.RoyalBlue) })
+            {
+                var b = new Button { Width = 26, Height = 26, Margin = new(3, 0, 0, 0), Background = new SolidColorBrush(c), ToolTip = name };
+                AutomationProperties.SetName(b, name);
+                b.Click += (_, _) => UseColor(c);
+                Options.Children.Add(b);
+            }
+            Press("Text entfernen", () => RemoveLayer(this, new()));
+            return;
+        }
         var fonts = Fonts.SystemFontFamilies.Select(f => f.Source).Order().ToArray();
         Choice(fonts, Array.IndexOf(fonts, _font), i => { _font = fonts[i]; ChangeText("Schriftart", l => l with { Font = _font }); });
         Slide("Größe", 1, 40, _textPercent, v => { _textPercent = v; ChangeText("Textgröße", l => l with { Size = TextSize }, "size"); });
@@ -478,7 +552,12 @@ public partial class EditorView : UserControl
                 _moving = (hit, el, p - new Point(hit.X, hit.Y));
                 return;
             case "Text":
-                if (hit is { Image: null }) { SelectLayer(hit.Id); EditText(hit); }
+                if (hit is { Image: null })
+                {
+                    // Ziehen verschiebt den Text, ein einfacher Klick öffnet ihn beim Loslassen.
+                    SelectLayer(hit.Id);
+                    _moving = (hit, Overlay.Children.OfType<FrameworkElement>().First(x => (Guid)x.Tag == hit.Id), p - new Point(hit.X, hit.Y));
+                }
                 else if (!wasEditing) AddText("", p); // der erste Klick daneben beendet nur das Schreiben
                 return;
             case "Zauberstab":
@@ -489,6 +568,10 @@ public partial class EditorView : UserControl
                 return;
             case "Rote Augen":
                 Status.Text = _doc.RedEye(p, BrushRadius) ? "Rotes Auge korrigiert" : "Hier ist nichts Rotes – Kreis genauer über die Pupille legen";
+                UpdateButtons();
+                return;
+            case "Fleck entfernen":
+                Status.Text = _doc.Heal(p, BrushRadius) ? "Fleck entfernt" : "Hier geht es nicht, bitte einen kleineren Kreis nehmen";
                 UpdateButtons();
                 return;
             case "Klonpinsel" when alt:
@@ -573,6 +656,7 @@ public partial class EditorView : UserControl
             _moving = null;
             var to = p - m.Grip;
             if ((to - new Point(m.Layer.X, m.Layer.Y)).Length > 0.5) _doc.UpdateLayer("Verschieben", m.Layer.Id, l => l with { X = to.X, Y = to.Y });
+            else if (_tool.Name == "Text") EditText(m.Layer);
             UpdateButtons();
             return;
         }
@@ -587,7 +671,7 @@ public partial class EditorView : UserControl
         }
         var r = DragArea(a, p);
         if (r.Width < 3 || r.Height < 3) { DragRect.Visibility = Visibility.Collapsed; _crop = null; if (_tool.Name == "Auswahl" && _selectMode == 0) _doc.SetMask(null); return; }
-        if (_tool.Name == "Zuschneiden") { _crop = r; Status.Text = $"Ausschnitt {r.Width} × {r.Height} – Eingabetaste zum Zuschneiden"; return; }
+        if (_tool.Name == "Zuschneiden") { _crop = r; Status.Text = Easy ? "Jetzt oben auf „Zuschneiden“ klicken" : $"Ausschnitt {r.Width} × {r.Height} – Eingabetaste zum Zuschneiden"; return; }
         DragRect.Visibility = Visibility.Collapsed;
         await SelectShape("Auswahl", () => _doc.RectMask(r));
     }
@@ -596,7 +680,7 @@ public partial class EditorView : UserControl
 
     void ShowRing(Point p)
     {
-        bool brush = _tool.Name is "Rote Augen" or "Weichzeichnen/Schärfen" or "Aufhellen/Abdunkeln" or "Klonpinsel" or "Pinsel";
+        bool brush = _tool.Name is "Rote Augen" or "Fleck entfernen" or "Weichzeichnen/Schärfen" or "Aufhellen/Abdunkeln" or "Klonpinsel" or "Pinsel";
         Place(BrushRing, brush ? p : null);
         Place(SourceRing, _tool.Name != "Klonpinsel" || _cloneSource is null ? null : _cloneOffset is { } o ? p + o : _cloneSource);
 
@@ -867,7 +951,7 @@ public partial class EditorView : UserControl
         return () => { _photo = null; Open(doc, source, taken); };
     });
 
-    async void SaveImage(object s, RoutedEventArgs e) => await SaveWithDialog();
+    async void SaveImage(object s, RoutedEventArgs e) => await (Easy ? SaveEasy() : SaveWithDialog());
 
     async Task<bool> SaveWithDialog()
     {
@@ -945,9 +1029,9 @@ public partial class EditorView : UserControl
         if (_busy) return false;
         EndTextEdit();
         if (!_doc.Dirty) return true;
-        switch (MessageBox.Show(Win, $"Änderungen an „{Path.GetFileName(_source)}“ als neue Datei speichern?", "Bearbeiten", MessageBoxButton.YesNoCancel, MessageBoxImage.Question))
+        switch (MessageBox.Show(Win, $"Möchtest du deine Änderungen speichern?\n\nSie werden als neues Foto gespeichert. Das Original „{Path.GetFileName(_source)}“ bleibt erhalten.", "Bearbeiten", MessageBoxButton.YesNoCancel, MessageBoxImage.Question))
         {
-            case MessageBoxResult.Yes: return await SaveWithDialog();
+            case MessageBoxResult.Yes: return await (Easy ? SaveEasy() : SaveWithDialog());
             case MessageBoxResult.No: return true;
             default: return false;
         }
@@ -959,8 +1043,8 @@ public partial class EditorView : UserControl
 
     void PanelsChanged(object s, RoutedEventArgs e)
     {
-        BottomStrip.Visibility = StripToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        LayerPanel.Visibility = LayerToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        BottomStrip.Visibility = StripToggle.IsChecked == true && !Easy ? Visibility.Visible : Visibility.Collapsed;
+        LayerPanel.Visibility = LayerToggle.IsChecked == true && !Easy ? Visibility.Visible : Visibility.Collapsed;
     }
 
     void ZoomChanged(object s, RoutedPropertyChangedEventArgs<double> e)

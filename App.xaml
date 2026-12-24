@@ -118,6 +118,20 @@
       </Setter>
     </Style>
 
+    <!-- Einfacher Modus: große, beschriftete Knöpfe -->
+    <Style x:Key="Easy" TargetType="Button" BasedOn="{StaticResource Flat}">
+      <Setter Property="Width" Value="94"/>
+      <Setter Property="Height" Value="70"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Padding" Value="2"/>
+    </Style>
+    <Style x:Key="EasyTool" TargetType="ToggleButton" BasedOn="{StaticResource ToolToggle}">
+      <Setter Property="Width" Value="168"/>
+      <Setter Property="Height" Value="42"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Margin" Value="4,2"/>
+    </Style>
+
     <!-- Reiterkopf links in "Verwalten" -->
     <Style x:Key="AccHeader" TargetType="ToggleButton">
       <Setter Property="Margin" Value="2,1"/>

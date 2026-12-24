@@ -176,6 +176,16 @@ public class ImportWindow : Window
                 Dialogs.Buttons(all, none),
             },
         };
+        if (!Settings.Current.Advanced)
+        {
+            // Zielordner und Tagesordner stehen auf sinnvollen Vorgaben und lenken hier nur ab.
+            Title = "Fotos holen";
+            ((TextBlock)left.Children[0]).Text = "Von welchem Gerät?";
+            ((TextBlock)left.Children[3]).Text = "Die Fotos kommen in den Ordner „Bilder“, Unterordner „Import“.";
+            ((TextBlock)left.Children[3]).TextWrapping = TextWrapping.Wrap;
+            left.Children[4].Visibility = left.Children[5].Visibility = Visibility.Collapsed;
+            _go.Content = "Fotos holen";
+        }
         ((StackPanel)left.Children[^1]).HorizontalAlignment = HorizontalAlignment.Left;
         ((StackPanel)left.Children[^1]).Margin = new(0, 16, 0, 0);
         var buttons = Dialogs.Buttons(_go, cancel);

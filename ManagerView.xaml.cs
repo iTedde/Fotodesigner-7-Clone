@@ -271,7 +271,7 @@ public partial class ManagerView : UserControl
 
         ViewTitle.Text = words.Length == 0 ? _source.Title : $"Suche nach „{Search.Text.Trim()}“";
         PathBox.Text = words.Length == 0 ? _source.Path : "Suche in allen Fotos";
-        ViewInfo.Text = items.Count == 0 ? "Keine Fotos" : $"{items.Count:N0} {(items.Count == 1 ? "Datei" : "Dateien")} | {items.Sum(p => p.Size) / 1048576.0:N0} MB | {items.Min(p => p.Date):MMMM yyyy} bis {items.Max(p => p.Date):MMMM yyyy}";
+        ViewInfo.Text = items.Count == 0 ? "Keine Fotos" : !Settings.Current.Advanced ? (items.Count == 1 ? "1 Foto" : $"{items.Count:N0} Fotos") : $"{items.Count:N0} {(items.Count == 1 ? "Datei" : "Dateien")} | {items.Sum(p => p.Size) / 1048576.0:N0} MB | {items.Min(p => p.Date):MMMM yyyy} bis {items.Max(p => p.Date):MMMM yyyy}";
         Welcome.Visibility = _lib.Roots.Count == 0 && items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         CurrentChanged(this, EventArgs.Empty);
     }
@@ -455,7 +455,7 @@ public partial class ManagerView : UserControl
         var sel = Selected();
         if (sel.Count == 0) return;
         var what = sel.Count == 1 ? $"„{sel[0].Name}“" : $"{sel.Count:N0} Dateien";
-        if (MessageBox.Show(Win, $"{what} in den Papierkorb verschieben?", "Löschen", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (MessageBox.Show(Win, $"{what} in den Papierkorb verschieben?\n\nAus dem Papierkorb lässt sich das Foto wieder zurückholen.", "Löschen", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         int n = _lib.Recycle(sel, new WindowInteropHelper(Win).Handle, out var note);
         if (sel.Any(p => p.Id == 0))
         {
@@ -564,7 +564,8 @@ public partial class ManagerView : UserControl
 
     void AlbumVisible(object s, RoutedEventArgs e)
     {
-        bool on = AlbumToggle.IsChecked == true;
+        bool on = AlbumToggle.IsChecked == true && Settings.Current.Advanced;
+        AlbumPanel.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         AlbumCol.Width = new GridLength(on ? 170 : 0);
         AlbumSplit.Width = new GridLength(on ? 5 : 0);
     }
@@ -915,6 +916,14 @@ public partial class ManagerView : UserControl
         var sel = Selected();
         if (sel.Count == 0) { menu.IsOpen = false; return; }
         void Add(string text, RoutedEventHandler h, ItemsControl? to = null, bool check = false) { var m = new MenuItem { Header = text.Replace("_", "__"), IsChecked = check }; m.Click += h; (to ?? menu).Items.Add(m); }
+        menu.FontSize = 12 * Settings.Current.Scale;
+        if (!Settings.Current.Advanced)
+        {
+            Add(sel[0].IsVideo ? "Abspielen" : "Bearbeiten", OpenInEditor);
+            Add("Drucken", Print);
+            Add("Löschen", Delete);
+            return;
+        }
         Add(sel[0].IsVideo ? "Abspielen" : "Im Editor öffnen", OpenInEditor);
         Add("Im Explorer zeigen", (_, _) => { if (File.Exists(sel[0].FullPath)) Process.Start("explorer.exe", $"/select,\"{sel[0].FullPath}\""); });
         menu.Items.Add(new Separator());
@@ -938,16 +947,55 @@ public partial class ManagerView : UserControl
 
     // ---- Sonstiges ----
 
-    void AdvancedChanged(object s, RoutedEventArgs e)
+    /// <summary>Umgeschaltet: Modus oder Anzeigegröße.</summary>
+    public event Action? ModeChanged;
+
+    void AdvancedChanged(object s, RoutedEventArgs e) => SetAdvanced(Advanced.IsChecked == true);
+    void MoreFunctions(object s, RoutedEventArgs e) => SetAdvanced(true);
+
+    public void SetAdvanced(bool on)
     {
-        // Wie im Original: der einfache Modus blendet Datenbank, Kategorien und Dateiinformation aus.
-        var v = Advanced.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var h in new[] { CategoryHeader, DbHeader, InfoHeader })
+        Settings.Current.Advanced = on;
+        Settings.Save();
+        ModeChanged?.Invoke();
+    }
+
+    void PickScale(object s, RoutedEventArgs e)
+    {
+        Settings.Current.Scale = double.Parse((string)((FrameworkElement)s).Tag, System.Globalization.CultureInfo.InvariantCulture);
+        Settings.Save();
+        ModeChanged?.Invoke();
+    }
+
+    /// <summary>Der einfache Modus zeigt nur große Knöpfe, die Ordnerliste, den Kalender und das Foto.</summary>
+    public void ApplyMode()
+    {
+        bool on = Settings.Current.Advanced;
+        Advanced.IsChecked = on;
+        Visibility more = on ? Visibility.Visible : Visibility.Collapsed, easy = on ? Visibility.Collapsed : Visibility.Visible;
+        MenuBar.Visibility = IconBar.Visibility = PathBar.Visibility = ToolBottom.Visibility = more;
+        EasyBar.Visibility = EasyBottom.Visibility = easy;
+        foreach (var h in new[] { FoldersHeader, CategoryHeader, DbHeader, AlbumsHeader, InfoHeader, PreviewHeader }) h.Visibility = more;
+        if (!on)
         {
-            h.Visibility = v;
-            if (v == Visibility.Collapsed) h.IsChecked = false;
+            // Nichts darf versteckt weiterwirken: Suche, Optimieren und andere Ansichten zurücknehmen.
+            if (OptimizeToggle.IsChecked == true) { OptimizeToggle.IsChecked = false; OptimizeChanged(this, new()); }
+            ModeStrip.IsChecked = true;
+            if (Search.Text != "") Search.Text = "";
+            if (CalendarHeader.IsChecked != true) PhotosHeader.IsChecked = true;
         }
-        DbMenu.Visibility = v;
+        AlbumVisible(this, new());
+        Refresh();
+    }
+
+    void ShowHelp(object s, RoutedEventArgs e) => new HelpWindow { Owner = Win }.ShowDialog();
+
+    async void AddPictures(object s, RoutedEventArgs e) => await AddRoot(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures));
+
+    /// <summary>Zeigt ein gerade gespeichertes Foto, damit man das Ergebnis sofort sieht.</summary>
+    public void ShowPhoto(string path)
+    {
+        if (Visible.FirstOrDefault(p => p.FullPath.Equals(path, StringComparison.OrdinalIgnoreCase)) is { } p) _view?.MoveCurrentTo(p);
     }
 
     void ShowKeys(object s, RoutedEventArgs e) => MessageBox.Show(Win,
@@ -960,6 +1008,8 @@ public partial class ManagerView : UserControl
         if (e.OriginalSource is TextBox || _lib is null) return;
         if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.P) { Print(s, e); e.Handled = true; return; }
         if (Keyboard.Modifiers != ModifierKeys.None || e.OriginalSource is TreeViewItem or ComboBox or ComboBoxItem) return;
+        // Im einfachen Modus sollen versehentlich gedrückte Buchstaben und Ziffern nichts auslösen.
+        if (!Settings.Current.Advanced && e.Key is not (Key.F5 or Key.Delete or Key.Enter)) return;
         e.Handled = true;
         if (e.Key == Key.S) ToAlbum(s, e);
         else if (e.Key == Key.O) ToggleOptimize(s, e);

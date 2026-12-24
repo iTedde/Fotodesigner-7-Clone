@@ -426,6 +426,72 @@ public sealed class EditorDoc
         return true;
     }
 
+    /// <summary>
+    /// Ersetzt einen Kreis durch eine passende Stelle der Umgebung: gesucht wird die, deren Rand dem Rand des Flecks
+    /// am ähnlichsten ist. Ihre Helligkeit und Farbe werden angeglichen, der Übergang ist weich.
+    /// </summary>
+    public bool Heal(Point c, double radius)
+    {
+        double r = Math.Max(2, radius);
+        int cx = (int)c.X, cy = (int)c.Y, reach = (int)Math.Ceiling(r * 1.5);
+        if (cx < 0 || cy < 0 || cx >= W || cy >= H) return false;
+        int step = Math.Max(1, (int)(r / 10));
+        var ring = new List<(int X, int Y)>();
+        var inner = new List<(int X, int Y)>();
+        for (int y = -reach; y <= reach; y += step)
+            for (int x = -reach; x <= reach; x += step)
+            {
+                double d = Math.Sqrt(x * x + y * y) / r;
+                if (d < 1) inner.Add((x, y));
+                else if (d is > 1.1 and < 1.5 && cx + x >= 0 && cy + y >= 0 && cx + x < W && cy + y < H) ring.Add((x, y));
+            }
+        if (ring.Count < 8) return false;
+
+        double best = double.MaxValue;
+        int bx = 0, by = 0;
+        var shift = new double[3];
+        foreach (double dist in new[] { 2.7, 3.5, 4.6 })
+            for (int a = 0; a < 20; a++)
+            {
+                int ox = (int)(Math.Cos(a * Math.PI / 10) * dist * r), oy = (int)(Math.Sin(a * Math.PI / 10) * dist * r);
+                if (cx + ox - reach < 0 || cy + oy - reach < 0 || cx + ox + reach >= W || cy + oy + reach >= H) continue;
+                double score = 0;
+                var mean = new double[3];
+                for (int ch = 0; ch < 3; ch++)
+                {
+                    double sum = 0, sq = 0, own = 0, spread = 0;
+                    foreach (var (x, y) in ring)
+                    {
+                        double s = Px[((cy + oy + y) * W + cx + ox + x) * 4 + ch], diff = Px[((cy + y) * W + cx + x) * 4 + ch] - s;
+                        sum += diff; sq += diff * diff; own += s;
+                    }
+                    mean[ch] = sum / ring.Count;
+                    own /= ring.Count;
+                    // Auffälliges innerhalb der Quelle (ein anderer Fleck, ein Gesicht) soll nicht mitkopiert werden.
+                    foreach (var (x, y) in inner) { double s = Px[((cy + oy + y) * W + cx + ox + x) * 4 + ch] - own; spread += s * s; }
+                    score += sq / ring.Count - 0.6 * mean[ch] * mean[ch] + 0.5 * spread / inner.Count;
+                }
+                if (score < best) { best = score; bx = ox; by = oy; shift = mean; }
+            }
+        if (best == double.MaxValue) return false;
+
+        int x0 = Math.Max(0, cx - reach), x1 = Math.Min(W - 1, cx + reach), y0 = Math.Max(0, cy - reach), y1 = Math.Min(H - 1, cy + reach);
+        var before = (byte[])Px.Clone();
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+            {
+                double d = Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / r, k = Math.Clamp((1.15 - d) / 0.25, 0, 1);
+                k *= (Mask?[y * W + x] ?? 255) / 255.0;
+                if (k <= 0) continue;
+                int t = (y * W + x) * 4, s = ((y + by) * W + x + bx) * 4;
+                for (int ch = 0; ch < 3; ch++) Px[t + ch] = (byte)Math.Clamp(before[t + ch] + (before[s + ch] + shift[ch] - before[t + ch]) * k + 0.5, 0, 255);
+            }
+        var area = new Int32Rect(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+        PixelsChanged?.Invoke(area);
+        PushRegion("Fleck entfernen", before, area);
+        return true;
+    }
+
     // ---- Zusammenrechnen und Projektdatei ----
 
     /// <summary>Hintergrund und sichtbare Ebenen als ein Bild. Muss auf dem UI-Thread laufen.</summary>

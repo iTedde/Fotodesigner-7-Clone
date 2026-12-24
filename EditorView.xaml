@@ -3,7 +3,29 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Background="{StaticResource EBack}" Focusable="True" FocusVisualStyle="{x:Null}" PreviewKeyDown="Keys">
   <DockPanel>
-    <Menu DockPanel.Dock="Top" Background="{StaticResource EBack}">
+    <!-- Einfacher Modus -->
+    <Border x:Name="EasyBar" DockPanel.Dock="Top" BorderBrush="{StaticResource ELine}" BorderThickness="0,0,0,1" Visibility="Collapsed">
+      <DockPanel LastChildFill="False">
+        <Button Style="{StaticResource Easy}" Click="CloseEditor" ToolTip="Zurück zu allen Fotos"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE72B;" Foreground="#2A2A2A"/><TextBlock Text="Zurück" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource Easy}" Click="SaveImage" ToolTip="Als neues Foto speichern, das Original bleibt erhalten"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE74E;" Foreground="#1E5FA8"/><TextBlock Text="Speichern" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource Easy}" Click="Print" ><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE749;" Foreground="#2A2A2A"/><TextBlock Text="Drucken" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource Easy}" Click="UndoClick" x:Name="EasyUndo" ToolTip="Den letzten Schritt zurücknehmen"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE7A7;" Foreground="#1E5FA8"/><TextBlock Text="Rückgängig" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource Easy}" Click="Nearer" ToolTip="Foto größer zeigen"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE8A3;" Foreground="#2A2A2A"/><TextBlock Text="Näher" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource Easy}" Click="ZoomFit" ><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE9A6;" Foreground="#2A2A2A"/><TextBlock Text="Ganzes Bild" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button DockPanel.Dock="Right" Click="OneClick" Margin="8" Cursor="Hand" VerticalAlignment="Center">
+          <Button.Template>
+            <ControlTemplate TargetType="Button">
+              <Border x:Name="B" Background="#1F78D6" BorderBrush="#12467F" BorderThickness="1" CornerRadius="3" Padding="14,8">
+                <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Ic}" Text="&#xE945;" Foreground="White"/><TextBlock Foreground="White" FontWeight="Bold" FontSize="15" Margin="8,0,0,0">Automatisch<LineBreak/>verbessern</TextBlock></StackPanel>
+              </Border>
+              <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#1767BC"/></Trigger></ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Button.Template>
+        </Button>
+      </DockPanel>
+    </Border>
+
+    <Menu x:Name="MenuBar" DockPanel.Dock="Top" Background="{StaticResource EBack}">
       <MenuItem Header="_Datei">
         <MenuItem Header="Öffnen…" InputGestureText="Strg+O" Click="OpenFile"/>
         <MenuItem Header="Speichern als neue Datei…" InputGestureText="Strg+S" Click="SaveImage"/>
@@ -48,7 +70,7 @@
       </MenuItem>
     </Menu>
 
-    <Border DockPanel.Dock="Top" BorderBrush="{StaticResource ELine}" BorderThickness="0,1">
+    <Border x:Name="IconBar" DockPanel.Dock="Top" BorderBrush="{StaticResource ELine}" BorderThickness="0,1">
       <StackPanel Orientation="Horizontal" Margin="2">
         <Button Style="{StaticResource Flat}" Click="CloseEditor" ToolTip="Zurück zum Verwalten"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Ic}" Text="&#xE72B;"/><TextBlock Text="Verwalten" Margin="6,0,0,0"/></StackPanel></Button>
         <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}"/>
@@ -93,7 +115,7 @@
     <!-- Untere Leiste: Bilder oder Effekte -->
     <Border x:Name="BottomStrip" DockPanel.Dock="Bottom" Height="128" BorderBrush="{StaticResource ELine}" BorderThickness="0,1,0,0">
       <DockPanel>
-        <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center" Margin="2,0">
+        <StackPanel x:Name="StripSwitch" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="2,0">
           <RadioButton x:Name="ShowPhotos" Style="{StaticResource ToolToggle}" GroupName="strip" Checked="StripMode" ToolTip="Bilder"><TextBlock Style="{StaticResource Ic}" Text="&#xE8B9;"/></RadioButton>
           <RadioButton x:Name="ShowEffects" Style="{StaticResource ToolToggle}" GroupName="strip" Checked="StripMode" ToolTip="Effekte"><TextBlock Text="FX" FontWeight="Bold" FontStyle="Italic"/></RadioButton>
         </StackPanel>
@@ -114,6 +136,8 @@
     <!-- Werkzeuge links -->
     <ScrollViewer x:Name="ToolColumn" DockPanel.Dock="Left" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Tools" Margin="1,2"/></ScrollViewer>
 
+    <ScrollViewer x:Name="EasyColumn" DockPanel.Dock="Left" VerticalScrollBarVisibility="Auto" Visibility="Collapsed"><StackPanel x:Name="EasyTools" Margin="2,4"/></ScrollViewer>
+
     <!-- Aufgabe links, wie im Original mit nummerierten Schritten -->
     <Border x:Name="AdjustPanel" DockPanel.Dock="Left" Width="260" Padding="12" Visibility="Collapsed" BorderBrush="{StaticResource ELine}" BorderThickness="0,0,1,0">
       <DockPanel>
@@ -123,7 +147,7 @@
           <TextBlock Text="①  Regler verschieben, bis das Bild gefällt." TextWrapping="Wrap" Margin="0,0,0,10"/>
           <TextBlock Text="Helligkeit"/><Slider x:Name="ABright" Minimum="-100" Maximum="100" Margin="0,2,0,8" ValueChanged="AdjustChanged"/>
           <TextBlock Text="Kontrast"/><Slider x:Name="AContrast" Minimum="-100" Maximum="100" Margin="0,2,0,8" ValueChanged="AdjustChanged"/>
-          <TextBlock Text="Farbsättigung"/><Slider x:Name="ASat" Minimum="-100" Maximum="100" Margin="0,2,0,8" ValueChanged="AdjustChanged"/>
+          <TextBlock Text="Farbe"/><Slider x:Name="ASat" Minimum="-100" Maximum="100" Margin="0,2,0,8" ValueChanged="AdjustChanged"/>
           <TextBlock Text="Weicher – Schärfer"/><Slider x:Name="ASharp" Minimum="-100" Maximum="100" Margin="0,2,0,8" ValueChanged="AdjustChanged"/>
           <TextBlock x:Name="AdjustScope" TextWrapping="Wrap" Margin="0,6,0,10"/>
           <TextBlock Text="②  Mit „Anwenden“ übernehmen." TextWrapping="Wrap"/>

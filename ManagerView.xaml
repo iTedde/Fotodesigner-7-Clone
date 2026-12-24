@@ -45,8 +45,31 @@
   </UserControl.Resources>
 
   <DockPanel>
+    <!-- Einfacher Modus -->
+    <Border x:Name="EasyBar" DockPanel.Dock="Top" Background="{StaticResource MBar}" BorderBrush="#6E6E6E" BorderThickness="0,0,0,1" Visibility="Collapsed">
+      <DockPanel LastChildFill="False">
+        <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" FontSize="12" Click="MoreFunctions" ToolTip="Zeigt alle Funktionen des Programms"><StackPanel><TextBlock Style="{StaticResource Ic}" Text="&#xE712;"/><TextBlock Text="Mehr" HorizontalAlignment="Center"/><TextBlock Text="Funktionen" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource Easy}" Click="Import" ToolTip="Fotos vom Handy oder von der Kamera auf den Computer kopieren"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE722;" Foreground="#1E4F86"/><TextBlock Text="Fotos holen" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource Easy}" Click="OpenInEditor" ToolTip="Das große Foto verbessern, zuschneiden oder beschriften"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE790;" Foreground="#A34700"/><TextBlock Text="Bearbeiten" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource Easy}" Click="Rotate" Tag="90" ToolTip="Foto nach rechts drehen"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE7AD;" Foreground="#2A2A2A"/><TextBlock Text="Drehen" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource Easy}" Click="Print" ><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE749;" Foreground="#2A2A2A"/><TextBlock Text="Drucken" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource Easy}" Click="StartSlideshow" ToolTip="Alle Fotos dieses Ordners groß zeigen, Esc beendet"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE786;" Foreground="#2C6B2F"/><TextBlock Text="Diashow" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource Easy}" Click="Delete" ToolTip="Foto in den Papierkorb legen"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE74D;" Foreground="#B01E10"/><TextBlock Text="Löschen" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Style="{StaticResource Easy}" Click="ShowHelp" ><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE897;" Foreground="#1E4F86"/><TextBlock Text="Hilfe" Margin="0,4,0,0" HorizontalAlignment="Center"/></StackPanel></Button>
+      </DockPanel>
+    </Border>
+    <Border x:Name="EasyBottom" DockPanel.Dock="Bottom" Background="{StaticResource MBar}" Padding="6,4" Visibility="Collapsed">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button Content="◀  Zurück" FontSize="15" Padding="18,6" Margin="0,0,8,0" Click="Previous"/>
+          <Button Content="Weiter  ▶" FontSize="15" Padding="18,6" Click="Next"/>
+        </StackPanel>
+        <TextBlock Text="{Binding ElementName=Status, Path=Text}" FontSize="14" VerticalAlignment="Center" Margin="6,0" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+    </Border>
+
     <!-- Menü -->
-    <DockPanel DockPanel.Dock="Top" Background="{StaticResource MBar}">
+    <DockPanel x:Name="MenuBar" DockPanel.Dock="Top" Background="{StaticResource MBar}">
       <Border Background="#1B1B1B" Padding="10,4"><TextBlock Text="FOTO STUDIO" Foreground="White" FontWeight="Bold"/></Border>
       <CheckBox x:Name="Advanced" DockPanel.Dock="Right" Content="Erweiterter Modus" IsChecked="True" VerticalAlignment="Center" Margin="0,0,10,0" Click="AdvancedChanged"/>
       <Menu Background="Transparent" VerticalAlignment="Center">
@@ -82,15 +105,20 @@
           <MenuItem Header="Filmstreifen" Tag="0" Click="MenuView"/>
           <MenuItem Header="Miniaturen" Tag="1" Click="MenuView"/>
           <MenuItem Header="Liste" Tag="2" Click="MenuView"/>
+          <Separator/>
+          <MenuItem Header="Anzeige normal" Tag="1" Click="PickScale"/>
+          <MenuItem Header="Anzeige groß" Tag="1.25" Click="PickScale"/>
+          <MenuItem Header="Anzeige sehr groß" Tag="1.5" Click="PickScale"/>
         </MenuItem>
         <MenuItem Header="_Hilfe">
+          <MenuItem Header="Kurzanleitung" Click="ShowHelp"/>
           <MenuItem Header="Tastenkürzel" Click="ShowKeys"/>
         </MenuItem>
       </Menu>
     </DockPanel>
 
     <!-- Große Symbole -->
-    <Border DockPanel.Dock="Top" Background="{StaticResource MBar}" BorderBrush="#6E6E6E" BorderThickness="0,1">
+    <Border x:Name="IconBar" DockPanel.Dock="Top" Background="{StaticResource MBar}" BorderBrush="#6E6E6E" BorderThickness="0,1">
       <StackPanel Orientation="Horizontal">
         <StackPanel.Resources>
           <Style TargetType="Button" BasedOn="{StaticResource Flat}">
@@ -108,7 +136,7 @@
     </Border>
 
     <!-- Pfadleiste -->
-    <DockPanel DockPanel.Dock="Top" Background="{StaticResource MBar}">
+    <DockPanel x:Name="PathBar" DockPanel.Dock="Top" Background="{StaticResource MBar}">
       <TextBlock Style="{StaticResource Ic}" Text="&#xE721;" Margin="10,0,4,0"/>
       <TextBox x:Name="Search" Width="170" VerticalContentAlignment="Center" Margin="0,4" TextChanged="SearchChanged"
                ToolTip="Sucht in allen Fotos: Name, Ordner, Kategorie, Kamera, Datum. Mehrere Wörter müssen alle passen, z. B. „Urlaub 2024“."/>
@@ -127,7 +155,7 @@
     </DockPanel>
 
     <!-- Untere Leiste -->
-    <Border DockPanel.Dock="Bottom" Background="{StaticResource MBar}" Padding="4,2">
+    <Border x:Name="ToolBottom" DockPanel.Dock="Bottom" Background="{StaticResource MBar}" Padding="4,2">
       <DockPanel>
         <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="ToAlbum" ToolTip="Ausgewählte Fotos ins Album rechts legen (S)"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Ic}" Text="&#xE82D;" Foreground="#1E4F86"/><TextBlock Text="Ins Album" Margin="6,0"/></StackPanel></Button>
         <TextBlock x:Name="Status" Width="330" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="6,0"/>
@@ -156,7 +184,7 @@
 
       <!-- Reiter links: Kopf und Inhalt immer abwechselnd -->
       <Grid x:Name="Accordion" Margin="2">
-        <ToggleButton Style="{StaticResource AccHeader}" Content="Ordner"/>
+        <ToggleButton Style="{StaticResource AccHeader}" Content="Ordner" x:Name="FoldersHeader"/>
         <DockPanel Background="{StaticResource MPanel}">
           <Button x:Name="IncludeButton" DockPanel.Dock="Bottom" Content="In die Datenbank aufnehmen" Padding="6" Margin="4" Click="IncludeFolder" Visibility="Collapsed"/>
           <TreeView x:Name="FolderTree" Background="Transparent" BorderThickness="0" SelectedItemChanged="FolderTreePicked" TreeViewItem.Expanded="FolderExpanded"/>
@@ -201,7 +229,7 @@
         </DockPanel>
         <ToggleButton Style="{StaticResource AccHeader}" Content="Dateiinformation" x:Name="InfoHeader"/>
         <ScrollViewer Background="{StaticResource MPanel}" Padding="8" VerticalScrollBarVisibility="Auto"><TextBlock x:Name="InfoText" TextWrapping="Wrap" LineHeight="20"/></ScrollViewer>
-        <ToggleButton Style="{StaticResource AccHeader}" Content="Vorschau"/>
+        <ToggleButton Style="{StaticResource AccHeader}" Content="Vorschau" x:Name="PreviewHeader"/>
         <Border Background="{StaticResource MPanel}" Padding="8"><Image x:Name="SmallPreview" VerticalAlignment="Top"/></Border>
       </Grid>
 
@@ -257,9 +285,11 @@
                   <TextBlock Foreground="White" Text="Platte nicht verbunden – nur Vorschau verfügbar"/>
                 </Border>
                 <StackPanel x:Name="Welcome" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
-                  <TextBlock Text="Noch keine Fotos in der Datenbank" Foreground="White" FontSize="22" HorizontalAlignment="Center"/>
-                  <TextBlock Text="Wähle den Ordner mit deinen Fotos. Unterordner werden mit eingelesen, die Dateien bleiben, wo sie sind." Foreground="White" TextWrapping="Wrap" MaxWidth="420" TextAlignment="Center" Margin="0,10"/>
-                  <Button Content="Ordner hinzufügen…" FontSize="15" Padding="18,8" HorizontalAlignment="Center" Click="AddFolder"/>
+                  <TextBlock Text="Willkommen!" Foreground="White" FontSize="28" HorizontalAlignment="Center"/>
+                  <TextBlock Text="Wo sind deine Fotos? Es wird nichts verschoben oder verändert." Foreground="White" FontSize="15" TextWrapping="Wrap" MaxWidth="460" TextAlignment="Center" Margin="0,10,0,14"/>
+                  <Button Content="Im Ordner „Bilder“ auf diesem Computer" FontSize="16" Padding="18,10" Margin="0,4" Click="AddPictures"/>
+                  <Button Content="Auf dem Handy oder der Kamera" FontSize="16" Padding="18,10" Margin="0,4" Click="Import"/>
+                  <Button Content="In einem anderen Ordner…" FontSize="16" Padding="18,10" Margin="0,4" Click="AddFolder"/>
                 </StackPanel>
               </Grid>
             </Border>
@@ -290,7 +320,7 @@
       <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch" Background="#474747"/>
 
       <!-- Album rechts -->
-      <DockPanel Grid.Column="4" Margin="2">
+      <DockPanel x:Name="AlbumPanel" Grid.Column="4" Margin="2">
         <Border DockPanel.Dock="Top" Background="{StaticResource MBar}" CornerRadius="3" Padding="6,5" Margin="0,1,0,3">
           <StackPanel><ComboBox x:Name="AlbumBox" DisplayMemberPath="Name" FontWeight="Bold" SelectionChanged="AlbumPicked" ToolTip="Aktuelles Album"/><TextBlock x:Name="AlbumInfo" FontSize="11" Margin="4,3,0,0"/></StackPanel>
         </Border>

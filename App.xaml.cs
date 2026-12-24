@@ -17,6 +17,7 @@ public partial class App : Application
         FrameworkElement.LanguageProperty.OverrideMetadata(typeof(FrameworkElement),
             new FrameworkPropertyMetadata(XmlLanguage.GetLanguage(de.IetfLanguageTag)));
 
+        Settings.ScaleDialogs();
         // Entwicklerhilfe: "FotoStudio.exe --selbsttest <Ordner>" arbeitet nur in diesem Ordner, nie mit der echten Datenbank.
         // Ein drittes Argument "alltag" oder "gross" führt nur einen Teil aus.
         if (e.Args is ["--selbsttest", var folder, ..]) { await SelfTest.Run(folder, e.Args.ElementAtOrDefault(2) ?? ""); return; }
@@ -46,7 +47,9 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        Settings.Load(dir);
         var win = new MainWindow(lib);
+        if (!Settings.Current.Advanced) win.WindowState = WindowState.Maximized;
         MainWindow = win;
         win.Show();
         try { lib.DailyBackup(); }

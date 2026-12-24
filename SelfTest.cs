@@ -27,7 +27,8 @@ static class SelfTest
     static async Task Shot(FrameworkElement root, string path)
     {
         await root.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
-        var bmp = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        double k = root.LayoutTransform?.Value.M11 ?? 1; // Anzeigegröße
+        var bmp = new RenderTargetBitmap((int)((root.ActualWidth + root.Margin.Right) * k), (int)((root.ActualHeight + root.Margin.Bottom) * k), 96, 96, PixelFormats.Pbgra32);
         bmp.Render(root);
         SavePng(bmp, path);
     }
@@ -52,6 +53,8 @@ static class SelfTest
         try
         {
             var t = Stopwatch.StartNew();
+            if (part is "" or "einfach") await EasyPart(folder);
+            Settings.Current = new() { Advanced = true, Scale = 1 }; // die übrigen Teile prüfen die volle Oberfläche
             if (part is "" or "alltag") await Everyday(folder);
             if (part is "" or "editor") await EditorPart(folder);
             if (part is "" or "gross") await Large(folder);
@@ -471,6 +474,114 @@ static class SelfTest
         Check("Original am Ende unverändert", Hash(file) == original);
         ed.Doc.Dirty = false;
         win.Close();
+    }
+
+    static async Task EasyPart(string folder)
+    {
+        string pics = Path.Combine(folder, "Einfach"), file = Path.Combine(pics, "Garten.jpg");
+        Demo.WriteJpeg(file, 3, new DateTime(2025, 6, 1, 12, 0, 0), w: 1500, h: 1000);
+        for (int i = 0; i < 5; i++) Demo.WriteJpeg(Path.Combine(pics, $"Foto_{i}.jpg"), i, new DateTime(2025, 6, 2 + i));
+        var original = Hash(file);
+        Settings.Load(folder);
+        Check("Einfach: ist die Vorgabe beim ersten Start", !Settings.Current.Advanced && Settings.Current.Scale == 1.25);
+        var lib = new Library(Path.Combine(folder, "DatenEinfach"));
+        var win = new MainWindow(lib);
+        win.Show();
+        var m = win.Manager;
+        var ed = win.Editor;
+        await lib.StartAsync();
+        Check("Einfach: Willkommen, keine Menüs", m.Welcome.IsVisible && m.EasyBar.IsVisible && !m.MenuBar.IsVisible && !m.PathBar.IsVisible && !m.AlbumList.IsVisible);
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "v0-willkommen.png"));
+        await lib.AddRootAsync(pics);
+        await Until(() => lib.Photos.All(p => p.Indexed));
+        m.FolderList.SelectedIndex = 0;
+        m.ShowPhoto(file);
+        await Until(() => m.Big.Source is BitmapSource { PixelWidth: 1500 } && m.Visible.All(p => p.Thumb is not null));
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "v1-verwalten.png"));
+        Check("Einfach: alle Knöpfe passen ins Fenster", Fits(m.EasyBar, win) && Fits(m.EasyBottom, win));
+
+        await win.OpenEditor(lib.Photos.Single(p => p.Name == "Garten.jpg"));
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "v2-bearbeiten.png"));
+        Check("Einfach: Bearbeiten zeigt nur die großen Knöpfe", ed.EasyColumn.IsVisible && !ed.ToolColumn.IsVisible && !ed.MenuBar.IsVisible && !ed.LayerPanel.IsVisible && !ed.BottomStrip.IsVisible && Fits(ed.EasyBar, win));
+        ed.Work.IsHitTestVisible = false;
+        ed.SelectTool("Zuschneiden");
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "v3-zuschneiden.png"));
+
+        // Fleck auf ruhigem Himmel: danach fast wie vorher
+        var doc = ed.Doc;
+        var clean = (byte[])doc.Px.Clone();
+        (int X, int Y) spot = (1100, 120);
+        for (int y = -9; y <= 9; y++) for (int x = -9; x <= 9; x++) if (x * x + y * y <= 81) { int i = ((spot.Y + y) * doc.W + spot.X + x) * 4; doc.Px[i] = doc.Px[i + 1] = doc.Px[i + 2] = 20; }
+        ed.SelectTool("Fleck entfernen");
+        await ed.PointerDown(new(spot.X, spot.Y));
+        await ed.PointerUp(new(spot.X, spot.Y));
+        int worst = 0;
+        for (int y = -20; y <= 20; y++) for (int x = -20; x <= 20; x++) for (int c = 0; c < 3; c++) { int i = ((spot.Y + y) * doc.W + spot.X + x) * 4 + c; worst = Math.Max(worst, Math.Abs(doc.Px[i] - clean[i])); }
+        Check($"Fleck entfernen: ein Klick genügt (größte Abweichung {worst})", worst <= 12 && doc.UndoName == "Fleck entfernen");
+        ed.Undo();
+        Check("Fleck entfernen: rückgängig", doc.Px[(spot.Y * doc.W + spot.X) * 4] == 20);
+        ed.Redo();
+        Check("Fleck entfernen: auch am Bildrand ohne Absturz", new[] { new Point(0, 0), new Point(1499, 999), new Point(3, 500) }.All(p => { doc.Heal(p, 15); return true; }) && !doc.Heal(new(700, 500), 900));
+
+        // Text: klicken, schreiben, ziehen, erneut anklicken
+        ed.SelectTool("Text");
+        await ed.PointerDown(new(200, 200));
+        await ed.PointerUp(new(200, 200));
+        ed.EditCanvas.Children.OfType<System.Windows.Controls.TextBox>().Single().Text = "Unser Garten";
+        await ed.PointerDown(new(1200, 900));
+        await ed.PointerUp(new(1200, 900));
+        ed.UpdateLayout();
+        await ed.PointerDown(new(220, 230)); ed.PointerMove(new(420, 330)); await ed.PointerUp(new(420, 330));
+        Check("Einfach: Text mit der Maus verschoben", doc.Layers is [{ Text: "Unser Garten", X: var tx }] && Math.Abs(tx - 400) < 0.5 && ed.EditCanvas.Children.Count == 0);
+        ed.UpdateLayout();
+        await ed.PointerDown(new(420, 330)); await ed.PointerUp(new(420, 330));
+        Check("Einfach: Klick auf den Text ändert ihn", ed.EditCanvas.Children.Count == 1);
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "v4-text.png"));
+        ed.OpenAdjustPanel();
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "v5-heller.png"));
+        await ed.ApplyAdjust();
+        Check("Einfach: Speichern ohne Dateifenster", await ed.SaveEasy() && Path.GetFileName(ed.LastSaved) == "Garten_bearbeitet.jpg" && File.Exists(ed.LastSaved) && !ed.IsDirty);
+        Check("Einfach: erneutes Speichern aktualisiert dieselbe Datei", await ed.SaveEasy() && Directory.GetFiles(pics).Length == 7);
+        await Until(() => lib.Photos.Any(p => p.Name == "Garten_bearbeitet.jpg"));
+        win.OpenManager();
+        Check("Einfach: danach ist das neue Foto zu sehen", m.Current?.Name == "Garten_bearbeitet.jpg");
+        Check("Einfach: Original unverändert", Hash(file) == original);
+
+        var help = new HelpWindow(); help.Show();
+        await Shot((FrameworkElement)help.Content, Path.Combine(folder, "v6-hilfe.png"));
+        help.Close();
+        var imp = new ImportWindow(lib); imp.Show();
+        await Until(() => imp.Ready);
+        await Shot((FrameworkElement)imp.Content, Path.Combine(folder, "v7-holen.png"));
+        imp.Close();
+        m.SetAdvanced(true);
+        Check("Mehr Funktionen: volle Oberfläche", m.MenuBar.IsVisible && m.AlbumList.IsVisible && !m.EasyBar.IsVisible);
+        Settings.Current = new();
+        Settings.Load(folder);
+        Check("Modus wird gemerkt", Settings.Current.Advanced);
+        m.SetAdvanced(false);
+        Check("Und wieder einfach", m.EasyBar.IsVisible && !m.MenuBar.IsVisible);
+        win.Width = 1000; win.Height = 700;
+        win.UpdateLayout();
+        Check("Einfach: Knöpfe passen auch in ein kleines Fenster", Fits(m.EasyBar, win));
+        win.Close();
+
+        static bool Fits(FrameworkElement bar, Window w) => Buttons(bar).All(b =>
+        {
+            var root = (FrameworkElement)w.Content;
+            var r = b.TransformToAncestor(w).TransformBounds(new Rect(b.RenderSize));
+            return r.Width > 0 && r.Left >= 0 && r.Right <= w.ActualWidth && Buttons(bar).All(o => o == b || !Overlap(r, o.TransformToAncestor(w).TransformBounds(new Rect(o.RenderSize))));
+        });
+        static bool Overlap(Rect a, Rect b) { a.Intersect(b); return !a.IsEmpty && a.Width > 1 && a.Height > 1; }
+        static IEnumerable<ButtonBase> Buttons(DependencyObject o)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++)
+            {
+                var c = VisualTreeHelper.GetChild(o, i);
+                if (c is ButtonBase b) yield return b;
+                else foreach (var x in Buttons(c)) yield return x;
+            }
+        }
     }
 
     static async Task BatchPart(string folder)

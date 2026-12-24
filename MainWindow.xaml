@@ -4,7 +4,7 @@
         xmlns:l="clr-namespace:FotoStudio"
         Title="Foto Studio" Width="1280" Height="800" MinWidth="1000" MinHeight="640"
         WindowStartupLocation="CenterScreen" UseLayoutRounding="True" FontFamily="Segoe UI" FontSize="12">
-  <Grid>
+  <Grid x:Name="Root">
     <l:ManagerView x:Name="Manager"/>
     <l:EditorView x:Name="Editor" Visibility="Collapsed"/>
   </Grid>

@@ -1,0 +1,78 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace FotoStudio;
+
+/// <summary>Bedienung: einfacher oder erweiterter Modus und Anzeigegröße. Neu eingerichtet startet das Programm einfach und groß.</summary>
+public class Settings
+{
+    public bool Advanced { get; set; }
+    public double Scale { get; set; } = 1.25;
+
+    public static Settings Current { get; set; } = new();
+    static string? _file;
+
+    public static void Load(string dir)
+    {
+        _file = Path.Combine(dir, "einstellungen.json");
+        try { if (File.Exists(_file)) Current = JsonSerializer.Deserialize<Settings>(File.ReadAllText(_file)) ?? new(); }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { Current = new(); } // im Zweifel die einfache Ansicht
+        Current.Scale = Math.Clamp(Current.Scale, 1, 1.5);
+    }
+
+    public static void Save()
+    {
+        if (_file is null) return;
+        try { File.WriteAllText(_file, JsonSerializer.Serialize(Current)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // gilt dann nur bis zum Beenden
+    }
+
+    /// <summary>Vergrößert auch alle Unterfenster, ohne dass jedes selbst daran denken muss.</summary>
+    public static void ScaleDialogs() => EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((s, _) =>
+    {
+        if (s is not Window w || w is MainWindow or Slideshow || w.Content is not FrameworkElement root || Current.Scale == 1) return;
+        root.LayoutTransform = new ScaleTransform(Current.Scale, Current.Scale);
+        var area = SystemParameters.WorkArea;
+        if (w.SizeToContent is SizeToContent.Manual or SizeToContent.Height) w.Width = Math.Min(area.Width, w.Width * Current.Scale);
+        if (w.SizeToContent == SizeToContent.Manual) w.Height = Math.Min(area.Height, w.Height * Current.Scale);
+        w.UpdateLayout();
+        w.Left = Math.Max(area.Left, area.Left + (area.Width - w.ActualWidth) / 2);
+        w.Top = Math.Max(area.Top, area.Top + (area.Height - w.ActualHeight) / 2);
+    }));
+}
+
+public class HelpWindow : Window
+{
+    static readonly (string Title, string Text)[] Topics =
+    [
+        ("Das Wichtigste zuerst", "Du kannst nichts kaputt machen. Deine Originalfotos werden nie verändert. Wenn du ein Foto bearbeitest, wird es als neues Foto daneben gespeichert."),
+        ("Fotos ansehen", "Links einen Ordner anklicken. Unten auf ein kleines Bild klicken, dann erscheint es groß. Mit „Weiter“ und „Zurück“ blätterst du."),
+        ("Fotos vom Handy holen", "Handy mit dem Kabel anschließen und entsperren. Am Handy „Dateiübertragung“ antippen, beim iPhone „Vertrauen“. Dann auf „Fotos holen“ klicken und im neuen Fenster unten noch einmal auf „Fotos holen“. Auf dem Handy bleibt alles erhalten."),
+        ("Ein Foto verbessern", "Foto auswählen und auf „Bearbeiten“ klicken. Oft genügt der blaue Knopf „Automatisch verbessern“. Zum Schluss auf „Speichern“ klicken."),
+        ("Etwas ging schief", "Beim Bearbeiten auf „Rückgängig“ klicken, auch mehrmals. Solange du nicht speicherst, passiert nichts."),
+        ("Drucken", "Foto auswählen und auf „Drucken“ klicken. Mehrere Fotos wählst du aus, indem du die Strg-Taste gedrückt hältst und sie anklickst."),
+        ("Diashow", "Auf „Diashow“ klicken. Mit der Esc-Taste oben links auf der Tastatur kommst du zurück."),
+        ("Ein Foto löschen", "Auf „Löschen“ klicken. Das Foto kommt in den Papierkorb von Windows. Dort kannst du es wieder herausholen."),
+    ];
+
+    public HelpWindow()
+    {
+        Title = "Hilfe";
+        Width = 620; Height = 600;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        ShowInTaskbar = false;
+        var list = new StackPanel { Margin = new(20, 8, 20, 16) };
+        foreach (var (title, text) in Topics)
+        {
+            list.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new(0, 12, 0, 3) });
+            list.Children.Add(new TextBlock { Text = text, FontSize = 14, TextWrapping = TextWrapping.Wrap, LineHeight = 21 });
+        }
+        var close = new Button { Content = "Schließen", FontSize = 14, IsCancel = true, IsDefault = true, Padding = new(24, 6, 24, 6), Margin = new(12), HorizontalAlignment = HorizontalAlignment.Right };
+        close.Click += (_, _) => Close();
+        DockPanel.SetDock(close, Dock.Bottom);
+        Content = new DockPanel { Children = { close, new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } } };
+    }
+}

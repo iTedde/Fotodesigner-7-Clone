@@ -15,6 +15,9 @@ Nur für den privaten Gebrauch, mit eigenem Namen, eigenen Symbolen und eigenem 
 - Eigene Projektdatei für Texte und Ebenen, nur auf ausdrückliches Speichern
 - Videos nur als Vorschaubild, Wiedergabe im Standardplayer; Drucken über den Windows-Dialog
 
+- Muss auch für Einsteiger leicht bedienbar sein: Der einfache Modus mit großen beschrifteten Knöpfen ist die Vorgabe,
+  alles Weitere liegt hinter „Mehr Funktionen“. Neue Funktionen kommen zuerst in den erweiterten Modus
+
 ## Version 1
 
 **Verwalten:** Ordner, Fotos & Videos, Kalender, Kategorien, Datenbank, Alben, Dateiinformation, Vorschau,
@@ -35,4 +38,4 @@ Auswahl mit selektiver Korrektur, Text, einfache Ebenen, etwa zehn Effekte, Rüc
 
 Daten (Datenbank, Vorschaubilder, Sicherungen, fehler.log): `%LOCALAPPDATA%\FotoStudio`
 
-Selbsttest: `FotoStudio.exe --selbsttest <neuer Ordner> [alltag|editor|gross|doppelt|stapel]` (Ergebnis in `ergebnis.txt`, dazu Bildschirmfotos)
+Selbsttest: `FotoStudio.exe --selbsttest <neuer Ordner> [alltag|editor|gross|doppelt|stapel|einfach]` (Ergebnis in `ergebnis.txt`, dazu Bildschirmfotos)

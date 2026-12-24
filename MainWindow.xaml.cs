@@ -15,10 +15,20 @@ public partial class MainWindow : Window
         _lib = lib;
         InitializeComponent();
         Manager.Attach(lib);
+        Manager.ModeChanged += ApplyMode;
         Manager.EditRequested += async p => await OpenEditor(p);
         Editor.PhotoPicked += async p => await OpenEditor(p);
         Editor.CloseRequested += OpenManager;
         Editor.Saved += async path => { if (_lib.RootOf(Path.GetDirectoryName(path)!) is { } root) await _lib.ScanAsync(root); };
+        ApplyMode();
+    }
+
+    public void ApplyMode()
+    {
+        double k = Settings.Current.Scale;
+        Root.LayoutTransform = k == 1 ? null : new System.Windows.Media.ScaleTransform(k, k);
+        Manager.ApplyMode();
+        Editor.ApplyMode();
     }
 
     public async Task OpenEditor(Photo p)
@@ -44,6 +54,7 @@ public partial class MainWindow : Window
         Editor.Visibility = Visibility.Collapsed;
         Manager.Visibility = Visibility.Visible;
         Title = "Foto Studio";
+        if (Editor.LastSaved != "") Manager.ShowPhoto(Editor.LastSaved);
     }
 
     protected override void OnClosing(CancelEventArgs e)
