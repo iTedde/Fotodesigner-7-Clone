@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
@@ -32,6 +32,7 @@ public partial class EditorView : UserControl
         new("Text", "\uE8D2", "#111111", "Ins Bild klicken und schreiben. Texte lassen sich mit der Maus verschieben.", "Ins Bild klicken und schreiben. Danach neben den Text klicken. Verschieben: Text mit der Maus ziehen."),
         new("Rote Augen", "\uE7B3", "#C0392B", "Kreis über die rote Pupille legen und klicken", "Den Kreis genau über das rote Auge halten und klicken."),
         new("Fleck entfernen", "\uE75C", "#2C6B2F", "Kreis über den Fleck legen und klicken, die Umgebung füllt ihn auf", "Den Kreis über den Fleck halten und klicken. Der Kreis soll etwas größer als der Fleck sein."),
+        new("Objekt entfernen", "\uED60", "#C0392B", "Großzügig übermalen oder umranden, auch den Schatten, dann „Entfernen“ oder Eingabetaste"),
         new("Weichzeichnen/Schärfen", "\uEB42", "#2A8FD0", "Über die Stelle malen"),
         new("Aufhellen/Abdunkeln", "\uE706", "#C78A00", "Über die Stelle malen"),
         new("Klonpinsel", "\uE8C8", "#2C6B2F", "Alt + Klick auf eine saubere Stelle, dann über den Fleck malen"),
@@ -51,7 +52,7 @@ public partial class EditorView : UserControl
     bool _filling, _busy;
 
     // Einstellungen der Werkzeuge
-    double _brush = 25, _soft = 40, _strength = 60, _tolerance = 20, _feather, _textPercent = 7;
+    double _brush = 25, _objectBrush = 45, _soft = 40, _strength = 60, _tolerance = 20, _feather, _textPercent = 7;
     int _selectMode, _aspect;
     bool _second; // Schärfen statt Weichzeichnen, Abdunkeln statt Aufhellen
     string _font = "Segoe UI";
@@ -192,6 +193,7 @@ public partial class EditorView : UserControl
         Work.Width = _doc.W;
         Work.Height = _doc.H;
         DragRect.Visibility = DragLine.Visibility = Visibility.Collapsed;
+        ClearMarks();
         _crop = null;
     }
 
@@ -354,7 +356,11 @@ public partial class EditorView : UserControl
 
     void UndoClick(object s, RoutedEventArgs e) => Undo();
     void RedoClick(object s, RoutedEventArgs e) => Redo();
-    public void Undo() { if (_busy || _stroke is not null) return; EndTextEdit(); CloseAdjust(); if (_doc.Undo() is { } n) Status.Text = $"Rückgängig: {n}"; UpdateButtons(); }
+    public void Undo()
+    {
+        if (_busy || _stroke is not null) return;
+        if (ObjectMarks.Children.Count > 0) { ObjectMarks.Children.RemoveAt(ObjectMarks.Children.Count - 1); _down = null; Status.Text = "Markierung zurückgenommen"; return; }
+        EndTextEdit(); CloseAdjust(); if (_doc.Undo() is { } n) Status.Text = $"Rückgängig: {n}"; UpdateButtons(); }
     public void Redo() { if (_busy || _stroke is not null) return; EndTextEdit(); CloseAdjust(); if (_doc.Redo() is { } n) Status.Text = $"Wiederholt: {n}"; UpdateButtons(); }
 
     // ---- Werkzeugoptionen ----
@@ -363,6 +369,7 @@ public partial class EditorView : UserControl
     {
         EndTextEdit();
         _tool = t;
+        ClearMarks();
         foreach (var r in EasyTools.Children.OfType<RadioButton>()) r.IsChecked = (string)r.Tag == t.Name;
         DragRect.Visibility = BrushRing.Visibility = SourceRing.Visibility = Visibility.Collapsed;
         _crop = null;
@@ -387,6 +394,7 @@ public partial class EditorView : UserControl
                 break;
             case "Text": TextOptions(); break;
             case "Rote Augen" or "Fleck entfernen": BrushSlider(); break;
+            case "Objekt entfernen": BrushSlider(); Press("Entfernen", async () => await RemoveMarked()); Press("Neu markieren", ClearMarks); break;
             case "Weichzeichnen/Schärfen": Choice(["Weichzeichnen", "Schärfen"], _second ? 1 : 0, i => _second = i == 1); BrushSlider(); Slide("Stärke", 5, 100, _strength, v => _strength = v); break;
             case "Aufhellen/Abdunkeln": Choice(["Aufhellen", "Abdunkeln"], _second ? 1 : 0, i => _second = i == 1); BrushSlider(); Slide("Stärke", 5, 100, _strength, v => _strength = v); break;
             case "Klonpinsel": BrushSlider(); Slide("Weiche Kante", 0, 100, _soft, v => _soft = v); break;
@@ -425,7 +433,7 @@ public partial class EditorView : UserControl
         Options.Children.Add(c);
     }
 
-    void BrushSlider() => Slide(Easy ? "Größe des Kreises" : "Pinselgröße", 1, 100, _brush, v => _brush = v);
+    void BrushSlider() => Slide(Easy ? "Größe des Kreises" : "Pinselgröße", 1, 100, BrushSize, v => { if (ObjectTool) _objectBrush = v; else _brush = v; });
 
     void SelectOptions()
     {
@@ -464,7 +472,10 @@ public partial class EditorView : UserControl
 
     double TextSize => Math.Max(6, _doc.H * _textPercent / 100);
     /// <summary>Radius in Bildpunkten; quadratisch, damit kleine Pinsel fein einstellbar sind.</summary>
-    double BrushRadius => 1 + _doc.W * 0.15 * (_brush / 100) * (_brush / 100);
+    double BrushRadius => 1 + _doc.W * 0.15 * (BrushSize / 100) * (BrushSize / 100);
+    bool ObjectTool => _tool.Name == "Objekt entfernen";
+    /// <summary>Zum Entfernen ein eigener, breiterer Pinsel: bleibt der Rand eines Objekts stehen, sieht man ihn.</summary>
+    double BrushSize => ObjectTool ? _objectBrush : _brush;
 
     // ---- Farbe ----
 
@@ -584,6 +595,13 @@ public partial class EditorView : UserControl
                 return;
         }
         _down = p;
+        if (ObjectTool)
+        {
+            // Der zweite Punkt sorgt dafür, dass auch ein einzelner Klick sichtbar ist.
+            ObjectMarks.Children.Add(new Polyline { Points = [p, p + new Vector(0.01, 0)], Stroke = Brushes.Red, StrokeThickness = 2 * BrushRadius,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round });
+            return;
+        }
         if (StartStroke(p) is { } st) { _stroke = st; st.To(p); }
     }
 
@@ -617,6 +635,12 @@ public partial class EditorView : UserControl
         if (_moving is { } m) { Canvas.SetLeft(m.Element, p.X - m.Grip.X); Canvas.SetTop(m.Element, p.Y - m.Grip.Y); return; }
         if (_down is not { } a) return;
         if (_stroke is not null) { _stroke.To(p); return; }
+        if (ObjectTool && ObjectMarks.Children.Count > 0)
+        {
+            var line0 = (Polyline)ObjectMarks.Children[^1];
+            if ((p - line0.Points[^1]).Length > line0.StrokeThickness / 16) line0.Points.Add(p);
+            return;
+        }
         double line = 2 / Scale.ScaleX;
         if (_tool.Name == "Horizont")
         {
@@ -663,6 +687,7 @@ public partial class EditorView : UserControl
         if (_down is not { } a) return;
         _down = null;
         if (_stroke is { } st) { _stroke = null; st.End(_tool.Name); UpdateButtons(); return; }
+        if (ObjectTool) { Status.Text = "Weiter markieren oder auf „Entfernen“ klicken"; return; }
         DragLine.Visibility = Visibility.Collapsed;
         if (_tool.Name == "Horizont")
         {
@@ -680,7 +705,7 @@ public partial class EditorView : UserControl
 
     void ShowRing(Point p)
     {
-        bool brush = _tool.Name is "Rote Augen" or "Fleck entfernen" or "Weichzeichnen/Schärfen" or "Aufhellen/Abdunkeln" or "Klonpinsel" or "Pinsel";
+        bool brush = _tool.Name is "Rote Augen" or "Fleck entfernen" or "Objekt entfernen" or "Weichzeichnen/Schärfen" or "Aufhellen/Abdunkeln" or "Klonpinsel" or "Pinsel";
         Place(BrushRing, brush ? p : null);
         Place(SourceRing, _tool.Name != "Klonpinsel" || _cloneSource is null ? null : _cloneOffset is { } o ? p + o : _cloneSource);
 
@@ -707,6 +732,45 @@ public partial class EditorView : UserControl
     {
         if (_crop is { } r) Direct("Zugeschnitten", () => _doc.Crop(r));
         else Status.Text = "Bitte zuerst im Bild einen Ausschnitt aufziehen";
+    }
+
+    // ---- Objekt entfernen ----
+
+    void ClearMarks() => ObjectMarks.Children.Clear();
+
+    public Task RemoveMarked()
+    {
+        if (ObjectMarks.Children.Count == 0) { Status.Text = "Bitte zuerst im Bild markieren, was verschwinden soll"; return Task.CompletedTask; }
+        var strokes = ObjectMarks.Children.OfType<Polyline>().Select(l => (l.Points.ToArray(), l.StrokeThickness / 2)).ToList();
+        return RemoveArea(doc => doc.RemoveObject(doc.MarkMask(strokes), doc.Mask), false);
+    }
+
+    async void RemoveSelected(object s, RoutedEventArgs e) => await RemoveSelected();
+
+    public Task RemoveSelected()
+    {
+        if (_doc.Mask is not { } m) { Status.Text = "Bitte zuerst mit „Auswahl“ oder „Zauberstab“ etwas auswählen"; return Task.CompletedTask; }
+        return RemoveArea(doc => doc.RemoveObject(Array.ConvertAll(m, v => v > 127 ? (byte)255 : (byte)0)), true);
+    }
+
+    async Task RemoveArea(Func<EditorDoc, Action?> work, bool clearSelection)
+    {
+        var doc = _doc;
+        bool ok = false;
+        CloseAdjust();
+        await Compute("Objekt entfernen", () =>
+        {
+            var commit = work(doc);
+            return () =>
+            {
+                if (commit is null) return;
+                commit();
+                ClearMarks();
+                if (clearSelection) doc.SetMask(null);
+                ok = true;
+            };
+        });
+        Status.Text = ok ? "Entfernt. Reste einfach noch einmal markieren, Strg+Z nimmt es zurück." : "Hier geht es nicht: Es ist zu viel vom Bild markiert";
     }
 
     // ---- Auswahl ----
@@ -1111,8 +1175,10 @@ public partial class EditorView : UserControl
             switch (e.Key)
             {
                 case Key.Enter when _crop is not null: ApplyCrop(); return;
+                case Key.Enter when ObjectMarks.Children.Count > 0: _ = RemoveMarked(); return;
                 case Key.Escape:
                     if (AdjustPanel.IsVisible) CloseAdjust();
+                    else if (ObjectMarks.Children.Count > 0) ClearMarks();
                     else if (_crop is not null) { _crop = null; DragRect.Visibility = Visibility.Collapsed; }
                     else _doc.SetMask(null);
                     return;

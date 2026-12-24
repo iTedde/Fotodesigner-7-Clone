@@ -410,6 +410,50 @@ static class SelfTest
         await ed.OneClick();
         Check("1 Klick", !doc.Px.AsSpan().SequenceEqual(start));
         ed.Undo();
+
+        // Objekt entfernen: eine gemalte Figur vor Himmel und Hügeln muss verschwinden
+        void Figure() { var f = new EditorDoc.Stroke(doc, BrushKind.Paint, 14, 0.9, 1, Color.FromRgb(150, 20, 120)); f.To(new(600, 150)); f.To(new(600, 330)); f.End("Figur"); }
+        (double Mean, int Outside) Off()
+        {
+            double sum = 0; int n = 0, outside = 0;
+            for (int y = 0; y < doc.H; y++) for (int x = 0; x < doc.W; x++)
+            {
+                bool inside = x is > 580 and < 620 && y is > 130 and < 350;
+                for (int c = 0; c < 3; c++) { int v = Math.Abs(doc.Px[At(x, y) + c] - start[At(x, y) + c]); if (inside) { sum += v; n++; } else if ((x is < 550 or > 650 || y is < 100 or > 380) && v > 0) outside++; }
+            }
+            return (sum / n, outside);
+        }
+        Figure();
+        double with = Off().Mean;
+        await Drag("Objekt entfernen", new(600, 145), new(600, 335));
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "e4-objekt-markiert.png"));
+        Check("Objekt: Markieren ändert das Bild noch nicht", ed.ObjectMarks.Children.Count == 1 && doc.UndoName == "Figur");
+        ed.Undo();
+        Check("Objekt: Strg+Z nimmt zuerst die Markierung zurück", ed.ObjectMarks.Children.Count == 0 && doc.UndoName == "Figur");
+        await ed.RemoveMarked();
+        Check("Objekt: ohne Markierung passiert nichts", doc.UndoName == "Figur");
+        await Drag("Objekt entfernen", new(600, 145), new(600, 335));
+        await ed.RemoveMarked();
+        var off = Off();
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "e5-objekt-entfernt.png"));
+        Check($"Objekt: Figur ist verschwunden (Abweichung {with:0.0} vorher, {off.Mean:0.0} nachher)", off.Mean < 6 && off.Mean < with / 5 && doc.UndoName == "Objekt entfernen");
+        Check("Objekt: Rest des Bildes unverändert", off.Outside == 0);
+        ed.Undo(); ed.Undo();
+        Check("Objekt: rückgängig", doc.Px.AsSpan().SequenceEqual(start));
+        Figure();
+        doc.Select(doc.RectMask(new Int32Rect(580, 130, 40, 220)), 0, 0);
+        await ed.RemoveSelected();
+        Check("Objekt: über eine Auswahl entfernen", Off() is { Mean: < 6, Outside: 0 } && doc.Mask is null);
+        ed.Undo(); ed.Undo();
+        var ring = doc.MarkMask([([new(100, 100), new(300, 100), new(300, 300), new(100, 300), new(100, 100)], 5)]);
+        Check("Objekt: Umranden genügt", ring[200 * doc.W + 200] == 255 && ring[200 * doc.W + 320] == 0);
+        Check("Objekt: ganzes Bild markiert wird abgelehnt", doc.RemoveObject(Enumerable.Repeat((byte)255, doc.W * doc.H).ToArray()) is null);
+        doc.Select(doc.RectMask(new Int32Rect(0, 0, 600, 600)), 0, 0);
+        doc.RemoveObject(doc.MarkMask([([new(600, 200), new(600, 260)], 30)]), doc.Mask)!();
+        Check("Objekt: Auswahl begrenzt auch hier", Enumerable.Range(600, 40).All(x => Same(x, 230)));
+        ed.Undo();
+        doc.SetMask(null);
+        foreach (var corner in new[] { new Point(0, 0), new Point(899, 599) }) { doc.RemoveObject(doc.MarkMask([([corner], 40)]))!(); ed.Undo(); }
         Check("Danach alles zurück", doc.Px.AsSpan().SequenceEqual(start) && doc.Layers.Length == 0);
 
         // Gezeichnete Prüfbilder: Zauberstab, rote Augen, Horizont
@@ -468,7 +512,11 @@ static class SelfTest
         for (int x = 1000; x <= 2000; x += 50) s.To(new(x, 2000));
         s.End("Weich");
         double paint = t.Elapsed.TotalSeconds;
-        Log.Add($"       24 Megapixel: Korrektur {adjust:0.00} s, langer Pinselstrich {paint:0.00} s");
+        t.Restart();
+        bool filled = await Task.Run(() => big.RemoveObject(big.MarkMask([([new(3000, 1500), new(3000, 2700)], 350)]))) is not null;
+        double remove = t.Elapsed.TotalSeconds;
+        Log.Add($"       24 Megapixel: Korrektur {adjust:0.00} s, langer Pinselstrich {paint:0.00} s, großes Objekt entfernen {remove:0.00} s");
+        Check("24 Megapixel: großes Objekt entfernen unter 10 s", filled && remove < 10);
         Check("24 Megapixel: Korrektur unter 4 s, Pinselstrich unter 4 s", adjust < 4 && paint < 4);
 
         Check("Original am Ende unverändert", Hash(file) == original);

@@ -58,12 +58,15 @@
       <MenuItem Header="A_uswahl">
         <MenuItem Header="Auswahl umkehren" InputGestureText="Strg+I" Click="InvertSelection"/>
         <MenuItem Header="Auswahl aufheben" InputGestureText="Esc" Click="ClearSelection"/>
+        <Separator/>
+        <MenuItem Header="Ausgewähltes aus dem Bild entfernen" Click="RemoveSelected"/>
       </MenuItem>
       <MenuItem Header="_Effekte" x:Name="EffectMenu"/>
       <MenuItem Header="Auf_gaben">
         <MenuItem Header="Bild schnell optimieren" Click="OneClick"/>
         <MenuItem Header="Bereiche aufhellen" Tag="Aufhellen/Abdunkeln" Click="Task_Click"/>
         <MenuItem Header="Kratzer und Flecken entfernen" Tag="Klonpinsel" Click="Task_Click"/>
+        <MenuItem Header="Personen oder Gegenstände entfernen" Tag="Objekt entfernen" Click="Task_Click"/>
         <MenuItem Header="Rote Augen korrigieren" Tag="Rote Augen" Click="Task_Click"/>
         <MenuItem Header="Schiefen Horizont gerade rücken" Tag="Horizont" Click="Task_Click"/>
         <MenuItem Header="Bildtitel gestalten" Tag="Text" Click="Task_Click"/>
@@ -189,6 +192,7 @@
         <Image x:Name="PreviewImage" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False"/>
         <Canvas x:Name="Overlay" ClipToBounds="True" Background="Transparent"/>
         <Image x:Name="MaskImage" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False"/>
+        <Canvas x:Name="ObjectMarks" IsHitTestVisible="False" ClipToBounds="True" Opacity="0.5"/>
         <Canvas x:Name="Marks" IsHitTestVisible="False">
           <Rectangle x:Name="DragRect" Stroke="White" StrokeDashArray="4 3" Fill="#30FFFFFF" Visibility="Collapsed"/>
           <Line x:Name="DragLine" Stroke="#FFD030" Visibility="Collapsed"/>

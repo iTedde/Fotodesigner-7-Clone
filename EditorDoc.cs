@@ -492,6 +492,62 @@ public sealed class EditorDoc
         return true;
     }
 
+    // ---- Objekt entfernen ----
+
+    /// <summary>Fläche unter Pinselstrichen. Umrandete Bereiche zählen mit, man muss große Dinge also nicht ganz ausmalen.</summary>
+    public byte[] MarkMask(IEnumerable<(Point[] Points, double Radius)> strokes)
+    {
+        var m = new byte[W * H];
+        foreach (var (pts, r) in strokes)
+            for (int k = 0; k < pts.Length; k++)
+            {
+                Point a = pts[Math.Max(0, k - 1)], b = pts[k];
+                Vector v = b - a;
+                double len = v.LengthSquared;
+                int x0 = Math.Max(0, (int)(Math.Min(a.X, b.X) - r)), x1 = Math.Min(W - 1, (int)(Math.Max(a.X, b.X) + r)), y0 = Math.Max(0, (int)(Math.Min(a.Y, b.Y) - r)), y1 = Math.Min(H - 1, (int)(Math.Max(a.Y, b.Y) + r));
+                for (int y = y0; y <= y1; y++)
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        var p = new Point(x + 0.5, y + 0.5);
+                        double u = len == 0 ? 0 : Math.Clamp((p - a) * v / len, 0, 1);
+                        if ((p - (a + v * u)).LengthSquared <= r * r) m[y * W + x] = 255;
+                    }
+            }
+        // Von außen fluten: was dabei nicht erreicht wird, ist umrandet.
+        var outside = new bool[m.Length];
+        var todo = new Stack<int>();
+        void Visit(int i) { if (m[i] == 0 && !outside[i]) { outside[i] = true; todo.Push(i); } }
+        for (int x = 0; x < W; x++) { Visit(x); Visit((H - 1) * W + x); }
+        for (int y = 0; y < H; y++) { Visit(y * W); Visit(y * W + W - 1); }
+        while (todo.TryPop(out int i))
+        {
+            int x = i % W;
+            if (x > 0) Visit(i - 1);
+            if (x < W - 1) Visit(i + 1);
+            if (i >= W) Visit(i - W);
+            if (i < m.Length - W) Visit(i + W);
+        }
+        for (int i = 0; i < m.Length; i++) if (!outside[i]) m[i] = 255;
+        return m;
+    }
+
+    /// <summary>
+    /// Rechnet die Füllung für hole aus und darf im Hintergrund laufen; erst die gelieferte Aktion ändert das Bild.
+    /// null = nichts markiert oder zu wenig Umgebung übrig.
+    /// </summary>
+    public Action? RemoveObject(byte[] hole, byte[]? limit = null)
+    {
+        if (limit is not null) hole = hole.Select((v, i) => limit[i] < 128 ? (byte)0 : v).ToArray();
+        if (Inpaint.Fill(Px, W, H, hole, limit) is not { } r) return null;
+        return () =>
+        {
+            var before = (byte[])Px.Clone();
+            for (int y = 0; y < r.Area.Height; y++) Buffer.BlockCopy(r.Pixels, y * r.Area.Width * 4, Px, (r.Area.Y + y) * Stride + r.Area.X * 4, r.Area.Width * 4);
+            PixelsChanged?.Invoke(r.Area);
+            PushRegion("Objekt entfernen", before, r.Area);
+        };
+    }
+
     // ---- Zusammenrechnen und Projektdatei ----
 
     /// <summary>Hintergrund und sichtbare Ebenen als ein Bild. Muss auf dem UI-Thread laufen.</summary>

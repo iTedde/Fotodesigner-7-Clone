@@ -26,7 +26,7 @@ Filmstreifen/Miniaturen/Liste, Sterne, Suche, Vollbild-Diashow, Kameraimport, Op
 **Bearbeiten:** Zuschneiden, Drehen, Helligkeit, Farbe, Schärfe, 1 Klick, rote Augen, Klonpinsel,
 Auswahl mit selektiver Korrektur, Text, einfache Ebenen, etwa zehn Effekte, Rückgängig
 
-**Version 2:** Duplikatsuche (fertig), Stapelverarbeitung (fertig), Gesichtserkennung, Panorama, Kunstfilter, Objektentfernung
+**Version 2:** Duplikatsuche (fertig), Stapelverarbeitung (fertig), Gesichtserkennung, Panorama, Kunstfilter, Objektentfernung (fertig)
 
 **Entfällt:** Brennen, Online-Album, Fotobestellung, Photoshop-Plug-ins
 
