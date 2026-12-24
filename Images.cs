@@ -33,7 +33,7 @@ public static class Images
         return ReadInfo(s, path);
     }
 
-    static ImageInfo ReadInfo(Stream s, string path)
+    public static ImageInfo ReadInfo(Stream s, string path)
     {
         var frame = BitmapDecoder.Create(s, BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None).Frames[0];
         int w = frame.PixelWidth, h = frame.PixelHeight, o = 1;
@@ -57,6 +57,11 @@ public static class Images
     public static BitmapSource Load(string path, int maxPx, int rotation, out ImageInfo info)
     {
         using var s = Open(path);
+        return Load(s, path, maxPx, rotation, out info);
+    }
+
+    public static BitmapSource Load(Stream s, string path, int maxPx, int rotation, out ImageInfo info)
+    {
         info = ReadInfo(s, path);
         s.Position = 0;
         var b = new BitmapImage();
@@ -174,6 +179,16 @@ public static class Images
         try
         {
             SHCreateItemFromParsingName(path, IntPtr.Zero, typeof(IShellItemImageFactory).GUID, out var item);
+            return ShellThumb(item, px);
+        }
+        catch { return null; }
+    }
+
+    public static BitmapSource? ShellThumb(object shellItem, int px)
+    {
+        try
+        {
+            var item = (IShellItemImageFactory)shellItem;
             // 8 = nur echte Vorschau, kein Dateisymbol
             if (item.GetImage(new SIZE { cx = px, cy = px }, 8, out var h) != 0) return null;
             try
@@ -245,6 +260,7 @@ public static class ThumbLoader
 
     static BitmapSource? Get(Photo p)
     {
+        if (p.Phone is { } phone) return phone.Thumb(p);
         if (p.Id != 0 && File.Exists(CachePath(p))) return Images.Load(CachePath(p), 0, p.Rotation);
         if (!p.Root.Online || !File.Exists(p.FullPath)) return null;
         return Create(p, out _) is { } b ? Images.Rotate(b, p.Rotation) : null;

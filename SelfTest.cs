@@ -162,6 +162,48 @@ static class SelfTest
         Check("Import lässt Bekanntes aus und legt Tagesordner an", imported && Directory.GetFiles(Path.Combine(pics, "Import", "2025-12-24")).Length == 3);
         Check("Karte bleibt unverändert", Directory.GetFiles(card).Length == 4);
         imp.Close();
+
+        // Handy: ein Ordner spielt das Gerät, gelesen über dieselben Shell-Aufrufe
+        string phone = Path.Combine(folder, "Handy"), cam = Path.Combine(phone, "Interner Speicher", "DCIM", "Camera"), got = Path.Combine(pics, "Handy");
+        for (int i = 0; i < 3; i++) Demo.WriteJpeg(Path.Combine(cam, $"IMG_{i}.jpg"), 80 + i, new DateTime(2025, 11, 5));
+        File.Copy(P("DSC_1201.JPG").FullPath, Path.Combine(cam, "DSC_1201.JPG"));
+        var clip = new byte[3_000_000];
+        new Random(1).NextBytes(clip);
+        File.WriteAllBytes(Path.Combine(cam, "VID_1.mp4"), clip);
+        File.SetLastWriteTime(Path.Combine(cam, "VID_1.mp4"), new DateTime(2025, 11, 6, 9, 0, 0));
+        Demo.WriteJpeg(Path.Combine(phone, "Interner Speicher", "Pictures", "Screenshot.jpg"), 84, new DateTime(2025, 11, 7));
+        Demo.WriteJpeg(Path.Combine(phone, "Interner Speicher", "Music", "Cover.jpg"), 85, new DateTime(2025, 11, 7));
+        Demo.WriteJpeg(Path.Combine(cam, ".thumbnails", "klein.jpg"), 86, new DateTime(2025, 11, 7));
+        Demo.WriteJpeg(Path.Combine(phone, "SD-Karte", "202511_a", "IMG_1.jpg"), 87, new DateTime(2025, 11, 5));
+        string State() => string.Join("|", Directory.GetFiles(phone, "*", SearchOption.AllDirectories).Order().Select(f => f + Hash(f) + File.GetLastWriteTimeUtc(f).Ticks));
+        var untouched = State();
+        var (onPhone, unread) = await Phone.ListAsync(phone, null, default);
+        Check($"Handy: findet Kamera, Bilder und Speicherkarte ({onPhone.Count})", unread == 0 && string.Join(",", onPhone.Select(p => p.Name).Order()) == "DSC_1201.JPG,IMG_0.jpg,IMG_1.jpg,IMG_1.jpg,IMG_2.jpg,Screenshot.jpg,VID_1.mp4");
+        Check("Handy: Größe und Datum", onPhone.Single(p => p.IsVideo) is { Size: 3_000_000 } v && v.Date == new DateTime(2025, 11, 6, 9, 0, 0));
+        Check("Handy: Vorschaubild", await Until(() => onPhone.First(p => p.Name == "IMG_0.jpg").Thumb is not null));
+        var stopped = new CancellationTokenSource();
+        stopped.Cancel();
+        bool cancelled = false;
+        try { await Task.Run(() => Phone.Import(onPhone[0], got, true, stopped.Token)); } catch (OperationCanceledException) { cancelled = true; }
+        Check("Handy: Abbrechen hinterlässt keine halbe Datei", cancelled && Directory.GetFiles(got, "*", SearchOption.AllDirectories).Length == 0);
+        Phone.Release(onPhone);
+        bool lostError = false;
+        try { await Task.Run(() => Phone.Import(onPhone[0], got, true, default)); } catch (PhoneException) { lostError = true; }
+        Check("Handy: getrennte Verbindung wird gemeldet", lostError && Directory.GetFiles(got, "*", SearchOption.AllDirectories).Length == 0);
+        imp = new ImportWindow(lib);
+        imp.Show();
+        await Until(() => imp.Ready);
+        await imp.LoadAsync(phone, true);
+        await Task.Delay(700);
+        await Shot((FrameworkElement)imp.Content, Path.Combine(folder, "handy.png"));
+        await imp.RunAsync(got);
+        Check($"Handy: Import mit Tagesordnern, Bekanntes ausgelassen ({imp.Summary})", imp.Summary.StartsWith("6 importiert") && Directory.GetFiles(got, "*", SearchOption.AllDirectories).Length == 6
+            && Directory.GetFiles(Path.Combine(got, "2025-11-05")).Length == 4 && Hash(Path.Combine(got, "2025-11-06", "VID_1.mp4")) == Hash(Path.Combine(cam, "VID_1.mp4")));
+        await imp.RunAsync(got);
+        Check($"Handy: zweiter Import kopiert nichts doppelt ({imp.Summary})", imp.Summary.StartsWith("0 importiert") && Directory.GetFiles(got, "*", SearchOption.AllDirectories).Length == 6);
+        imp.Close();
+        Check("Handy: Gerät bleibt unverändert", State() == untouched);
+        Check($"Handy: Gerätesuche läuft ({(await Phone.FindAsync()).Count} angeschlossen)", true);
         var (ok, errors) = await Task.Run(() => ExportWindow.Run([P("DSC_1201.JPG"), P("Hochkant.jpg")], Path.Combine(folder, "Export"), 300, null, default));
         Check("Export verkleinert", ok == 2 && errors.Count == 0 && Images.ReadInfo(Path.Combine(folder, "Export", "Hochkant.jpg")) is { Width: 200, Height: 300 });
         var pages = new PhotoPaginator(lib.Photos.Where(p => p.Name.StartsWith("DSC")).Take(5).Select(PhotoPaginator.Loader).ToList(), 4, new Size(794, 1123));

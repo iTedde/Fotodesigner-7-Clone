@@ -96,7 +96,7 @@
             <Setter Property="Height" Value="62"/>
           </Style>
         </StackPanel.Resources>
-        <Button Click="Import" ToolTip="Fotos von Kamera, Speicherkarte oder Ordner kopieren"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE722;" Foreground="#1E4F86"/><TextBlock Text="Import"  HorizontalAlignment="Center"/></StackPanel></Button>
+        <Button Click="Import" ToolTip="Fotos von Handy, Kamera, Speicherkarte oder Ordner kopieren"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE722;" Foreground="#1E4F86"/><TextBlock Text="Import"  HorizontalAlignment="Center"/></StackPanel></Button>
         <Button Click="SelectAll" ToolTip="Alle angezeigten Fotos auswählen"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE762;" Foreground="#2C6B2F"/><TextBlock Text="Auswahl" HorizontalAlignment="Center"/></StackPanel></Button>
         <Button Click="Export" ToolTip="Ausgewählte Fotos in einen Ordner kopieren"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xEDE1;" Foreground="#1E4F86"/><TextBlock Text="Export" HorizontalAlignment="Center"/></StackPanel></Button>
         <Button Click="Print"><StackPanel><TextBlock Style="{StaticResource IcBig}" Text="&#xE749;" Foreground="#2A2A2A"/><TextBlock Text="Drucken" HorizontalAlignment="Center"/></StackPanel></Button>

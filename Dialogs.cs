@@ -68,16 +68,23 @@ public static class Dialogs
         }
     }
 
+    /// <summary>Freier Zielpfad; null, wenn dieselbe Datei dort schon liegt, auch unter einem nummerierten Namen.</summary>
+    public static string? NewName(string source, string folder, string name)
+    {
+        string stem = Path.GetFileNameWithoutExtension(name), ext = Path.GetExtension(name), p = Path.Combine(folder, name);
+        for (int i = 2; File.Exists(p); i++)
+        {
+            if (SameContent(source, p)) return null;
+            p = Path.Combine(folder, $"{stem}_{i}{ext}");
+        }
+        return p;
+    }
+
     /// <summary>Kopiert erst unter vorläufigem Namen, damit nie eine halbe Datei als Foto liegen bleibt. null = schon vorhanden.</summary>
     public static string? SafeCopy(string source, string folder, string name)
     {
         Directory.CreateDirectory(folder);
-        var target = Path.Combine(folder, name);
-        if (File.Exists(target))
-        {
-            if (SameContent(source, target)) return null;
-            target = Images.FreeName(folder, name);
-        }
+        if (NewName(source, folder, name) is not { } target) return null;
         var tmp = target + ".kopie";
         try
         {
@@ -101,7 +108,7 @@ public class ImportItem(Photo photo, bool known) : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
-/// <summary>Kopiert Fotos von Speicherkarte, Kamera-Laufwerk oder Ordner. Auf der Quelle wird nie etwas gelöscht.</summary>
+/// <summary>Kopiert Fotos von Handy, Kamera, Speicherkarte oder Ordner. Auf der Quelle wird nie etwas gelöscht.</summary>
 public class ImportWindow : Window
 {
     readonly Library _lib;
@@ -119,7 +126,9 @@ public class ImportWindow : Window
     public string? Target { get; private set; }
     public string Summary { get; private set; } = "";
 
-    record SourceEntry(string Text, string? Path) { public override string ToString() => Text; }
+    CancellationTokenSource _loading = new();
+
+    record SourceEntry(string Text, string? Path, bool Phone = false) { public override string ToString() => Text; }
 
     public ImportWindow(Library lib)
     {
@@ -147,7 +156,7 @@ public class ImportWindow : Window
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
 
         var refresh = new Button { Content = "Geräte neu suchen", Padding = new(6), Margin = new(0, 0, 0, 14) };
-        refresh.Click += (_, _) => FindSources();
+        refresh.Click += async (_, _) => await FindSources();
         var all = new Button { Content = "Alle", Padding = new(14, 4, 14, 4) };
         all.Click += (_, _) => { foreach (var i in _items) i.Selected = true; };
         var none = new Button { Content = "Keine", Padding = new(14, 4, 14, 4), Margin = new(6, 0, 0, 0) };
@@ -163,7 +172,7 @@ public class ImportWindow : Window
             {
                 new TextBlock { Text = "Quelle", FontWeight = FontWeights.SemiBold }, _source, refresh,
                 new TextBlock { Text = "Zielordner", FontWeight = FontWeights.SemiBold }, Dialogs.FolderPicker(this, _target), _byDate,
-                new TextBlock { Text = "Es wird nur kopiert. Auf Kamera oder Karte bleibt alles erhalten.", TextWrapping = TextWrapping.Wrap, Margin = new(0, 16, 0, 0) },
+                new TextBlock { Text = "Es wird nur kopiert. Auf Handy, Kamera oder Karte bleibt alles erhalten.", TextWrapping = TextWrapping.Wrap, Margin = new(0, 16, 0, 0) },
                 Dialogs.Buttons(all, none),
             },
         };
@@ -180,7 +189,8 @@ public class ImportWindow : Window
         Content = root;
 
         _source.SelectionChanged += async (_, _) => await SourcePicked();
-        Loaded += (_, _) => FindSources();
+        Loaded += async (_, _) => await FindSources();
+        Closed += (_, _) => { _loading.Cancel(); Phone.Release(_items.Select(i => i.Photo)); };
         Closing += (_, e) =>
         {
             if (!_busy) { _stop.Cancel(); return; }
@@ -189,9 +199,22 @@ public class ImportWindow : Window
         };
     }
 
-    void FindSources()
+    bool _finding;
+    /// <summary>Die Gerätesuche ist durch.</summary>
+    public bool Ready => !_finding && _source.Items.Count > 0;
+
+    async Task FindSources()
     {
+        if (_finding || _busy) return;
+        _finding = true;
+        _info.Text = "Suche Geräte …";
+        List<Phone.Device> phones = [];
+        try { phones = await Phone.FindAsync(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // Laufwerke und Ordner gehen trotzdem
+        finally { _finding = false; }
+        if (_stop.IsCancellationRequested) return;
         _source.Items.Clear();
+        foreach (var p in phones) _source.Items.Add(new SourceEntry(p.Name, p.Path, true));
         foreach (var d in DriveInfo.GetDrives().Where(d => d.IsReady && (d.DriveType == DriveType.Removable || Directory.Exists(Path.Combine(d.Name, "DCIM")))))
         {
             var dcim = Path.Combine(d.Name, "DCIM");
@@ -200,7 +223,7 @@ public class ImportWindow : Window
         bool found = _source.Items.Count > 0;
         _source.Items.Add(new SourceEntry("Anderer Ordner…", null));
         if (found) _source.SelectedIndex = 0;
-        else _info.Text = "Keine Kamera oder Speicherkarte gefunden. Du kannst oben links auch einen Ordner wählen.";
+        else _info.Text = "Kein Gerät gefunden. Handy per USB-Kabel anschließen, entsperren und am Handy „Dateiübertragung“ wählen (iPhone: „Vertrauen“), dann „Geräte neu suchen“.";
     }
 
     async Task SourcePicked()
@@ -214,22 +237,43 @@ public class ImportWindow : Window
             _source.SelectedIndex = 0;
             return;
         }
-        await LoadAsync(s.Path);
+        await LoadAsync(s.Path, s.Phone);
     }
 
-    public async Task LoadAsync(string path)
+    public async Task LoadAsync(string path, bool phone = false)
     {
+        // Ein Wechsel der Quelle bricht die vorige Suche ab.
+        _loading.Cancel();
+        var loading = _loading = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        Phone.Release(_items.Select(i => i.Photo));
+        _items = [];
+        _list.ItemsSource = null;
         _info.Text = "Suche Fotos …";
+        int failed = 0;
         var known = _lib.Photos.Select(p => (p.Name.ToLowerInvariant(), p.Size)).ToHashSet();
         var root = new Root { Path = path, Online = true };
         try
         {
-            _items = await Task.Run(() => Library.Enumerate(path, true, null, _stop.Token).Select(f => Photo.FromFile(root, f))
-                .OrderByDescending(p => p.Date).Select(p => new ImportItem(p, known.Contains((p.Name.ToLowerInvariant(), p.Size)))).ToList());
+            List<Photo> photos;
+            if (phone)
+            {
+                var progress = new Progress<int>(n => { if (loading == _loading && _items.Count == 0) _info.Text = $"Suche Fotos auf dem Handy … {n:N0} gefunden"; });
+                (photos, failed) = await Phone.ListAsync(path, progress, loading.Token);
+            }
+            else photos = await Task.Run(() => Library.Enumerate(path, true, null, loading.Token).Select(f => Photo.FromFile(root, f)).ToList());
+            if (loading.IsCancellationRequested) { Phone.Release(photos); return; }
+            _items = photos.OrderByDescending(p => p.Date).Select(p => new ImportItem(p, known.Contains((p.Name.ToLowerInvariant(), p.Size)))).ToList();
         }
         catch (OperationCanceledException) { return; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            if (loading == _loading) _info.Text = "Das Gerät lässt sich nicht lesen. Bitte Kabel prüfen, Handy entsperren und „Geräte neu suchen“ drücken.";
+            return;
+        }
         _list.ItemsSource = _items;
-        _info.Text = $"{_items.Count:N0} Dateien gefunden, {_items.Count(i => i.Known):N0} davon schon in der Datenbank";
+        _info.Text = phone && _items.Count == 0
+            ? "Keine Fotos sichtbar. Bitte Handy entsperren, am Handy „Dateiübertragung“ wählen (iPhone: „Vertrauen“) und „Geräte neu suchen“ drücken."
+            : $"{_items.Count:N0} Dateien gefunden, {_items.Count(i => i.Known):N0} davon schon in der Datenbank" + (failed > 0 ? $". {failed:N0} Einträge waren nicht lesbar!" : "");
     }
 
     public async Task<bool> RunAsync(string? target = null)
@@ -239,10 +283,10 @@ public class ImportWindow : Window
         if (todo.Count == 0) { _info.Text = "Bitte mindestens ein Foto auswählen."; return false; }
         if (!Path.IsPathFullyQualified(target)) { _info.Text = "Bitte einen vollständigen Zielordner angeben."; return false; }
         bool byDate = _byDate.IsChecked == true;
-        int copied = 0, skipped = 0;
+        int copied = 0, skipped = 0, lost = 0;
         var errors = new List<string>();
         _busy = true;
-        _go.IsEnabled = false;
+        _go.IsEnabled = _source.IsEnabled = false; // die Quelle darf während des Kopierens nicht wechseln
         _bar.Maximum = todo.Count;
         _bar.Visibility = Visibility.Visible;
         IProgress<int> progress = new Progress<int>(n => { _bar.Value = n; _info.Text = $"Kopiere {n:N0} von {todo.Count:N0}"; });
@@ -253,16 +297,33 @@ public class ImportWindow : Window
                 var p = todo[i];
                 try
                 {
+                    if (p.Phone is not null)
+                    {
+                        if (Phone.Import(p, target, byDate, _stop.Token) is null) skipped++; else copied++;
+                        lost = 0;
+                        progress.Report(i + 1);
+                        continue;
+                    }
                     var date = p.Date;
                     if (byDate && !p.IsVideo) try { date = Images.ReadInfo(p.FullPath).Taken ?? date; } catch (Exception e) when (e is not IOException) { }
                     if (Dialogs.SafeCopy(p.FullPath, byDate ? Path.Combine(target, $"{date:yyyy-MM-dd}") : target, p.Name) is null) skipped++; else copied++;
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { errors.Add($"{p.Name}: {e.Message}"); }
+                catch (OperationCanceledException) { break; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    errors.Add($"{p.Name}: {e.Message}");
+                    lost = e is PhoneException ? lost + 1 : 0;
+                    if (lost == 3)
+                    {
+                        errors.Insert(0, $"Abgebrochen, {todo.Count - i - 1:N0} weitere nicht versucht. Bitte Kabel und Bildschirmsperre prüfen. Beim iPhone hilft oft: Einstellungen > Fotos > „Originale beibehalten“.\n");
+                        break;
+                    }
+                }
                 progress.Report(i + 1);
             }
         });
         _busy = false;
-        _go.IsEnabled = true;
+        _go.IsEnabled = _source.IsEnabled = true;
         Target = Directory.Exists(target) ? target : null;
         Summary = $"{copied:N0} importiert" + (skipped > 0 ? $", {skipped:N0} waren schon da" : "") + (errors.Count > 0 ? $", {errors.Count:N0} Fehler" : "") + (_stop.IsCancellationRequested ? " (abgebrochen)" : "");
         if (errors.Count > 0) MessageBox.Show(this, "Nicht kopiert:\n" + string.Join("\n", errors.Take(15)), "Import", MessageBoxButton.OK, MessageBoxImage.Warning);

@@ -51,6 +51,8 @@ public class Photo : INotifyPropertyChanged
     DateTime _date;
     BitmapSource? _thumb;
     internal bool ThumbRequested;
+    /// <summary>Nur im Importfenster: Das Foto liegt auf einem Handy und hat keinen Dateipfad.</summary>
+    internal PhoneFile? Phone;
 
     public string Name { get; set; } = "";
     public string Camera { get; set; } = "";

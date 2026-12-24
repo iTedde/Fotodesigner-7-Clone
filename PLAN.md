@@ -30,7 +30,7 @@ Auswahl mit selektiver Korrektur, Text, einfache Ebenen, etwa zehn Effekte, Rüc
 ## Stand
 
 1. Klickbarer Entwurf – fertig und freigegeben
-2. Funktionen „Verwalten“ – fertig. Offen: direkter Import vom Handy per USB-Kabel (MTP)
+2. Funktionen „Verwalten“ – fertig, samt Import vom Handy per USB-Kabel (MTP, nur lesend). Mit echtem Handy noch zu prüfen
 3. Funktionen „Bearbeiten“ – fertig. Projektdatei `.fotoprojekt` = ZIP aus PNG und JSON
 
 Daten (Datenbank, Vorschaubilder, Sicherungen, fehler.log): `%LOCALAPPDATA%\FotoStudio`
