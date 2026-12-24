@@ -71,6 +71,7 @@
           <MenuItem Header="Ordner hinzufügen…" Click="AddFolder"/>
           <MenuItem Header="Ordner aus der Datenbank entfernen" x:Name="RemoveRootMenu" SubmenuOpened="RemoveRootOpened"><MenuItem Header="-"/></MenuItem>
           <MenuItem Header="Alle Ordner neu einlesen" Click="Rescan"/>
+          <MenuItem Header="Doppelte Fotos suchen…" Click="FindDuplicates"/>
           <Separator/>
           <MenuItem Header="Datenbank sichern…" Click="BackupDb"/>
           <MenuItem Header="Datenbank wiederherstellen…" Click="RestoreDb"/>

@@ -861,6 +861,8 @@ public partial class ManagerView : UserControl
         Status.Text = w.Summary;
     }
 
+    void FindDuplicates(object s, RoutedEventArgs e) => new DuplicateWindow(_lib) { Owner = Win }.ShowDialog();
+
     void Export(object s, RoutedEventArgs e)
     {
         var sel = Selected();

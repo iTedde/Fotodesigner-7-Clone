@@ -93,13 +93,17 @@ public sealed class Library : IDisposable
     object? Scalar(string sql, params object[] args) { lock (_dbLock) { using var c = Command(sql, args); return c.ExecuteScalar(); } }
     long Insert(string sql, params object[] args) => (long)Scalar(sql + " RETURNING Id", args)!;
 
+    bool _inTransaction;
     void Transaction(Action a)
     {
         lock (_dbLock)
         {
+            if (_inTransaction) { a(); return; } // Teil einer größeren Änderung
             Exec("BEGIN");
+            _inTransaction = true;
             try { a(); Exec("COMMIT"); }
             catch { Exec("ROLLBACK"); throw; }
+            finally { _inTransaction = false; }
         }
     }
 
@@ -524,6 +528,30 @@ public sealed class Library : IDisposable
             for (int i = 0; i < a.All.Count; i++) Exec("INSERT INTO AlbumPhotos VALUES($0,$1,$2)", a.Id, a.All[i].Id, i);
         });
         a.Refresh();
+    }
+
+    /// <summary>Beim Löschen gleicher Dateien: Sterne, Kategorien, Albumplätze und Drehung gehen auf das behaltene Foto über.</summary>
+    public void Inherit(IReadOnlyList<(Photo From, Photo To)> pairs)
+    {
+        if (pairs.Count == 0) return;
+        var albums = new HashSet<Album>();
+        Transaction(() =>
+        {
+            foreach (var (from, to) in pairs)
+            {
+                if (from.Rating > to.Rating) SetRating([to], from.Rating);
+                if (to.Rotation == 0 && from.Rotation != 0) Rotate([to], from.Rotation);
+                foreach (var c in from.Cats?.ToList() ?? []) Assign([to], c, true);
+            }
+        });
+        foreach (var a in Albums)
+        {
+            var have = a.All.ToHashSet();
+            foreach (var (from, to) in pairs)
+                if (have.Contains(from) && have.Add(to)) { a.All.Insert(a.All.IndexOf(from), to); albums.Add(a); }
+        }
+        foreach (var a in albums) SaveAlbum(a);
+        Changed?.Invoke();
     }
 
     // ---- Löschen ----

@@ -266,6 +266,13 @@ public static class ThumbLoader
         return Create(p, out _) is { } b ? Images.Rotate(b, p.Rotation) : null;
     }
 
+    /// <summary>Kleines Bild in Anzeigerichtung, wenn möglich aus dem Zwischenspeicher.</summary>
+    public static BitmapSource? Small(Photo p, int px)
+    {
+        if (p.Id != 0 && File.Exists(CachePath(p))) return Images.Load(CachePath(p), px, p.Rotation);
+        return !Images.IsCloudOnly(p.FullPath) && Create(p, out _) is { } b ? Images.Rotate(b, p.Rotation) : null;
+    }
+
     /// <summary>Erzeugt die Vorschau (ohne Drehung) und legt sie im Zwischenspeicher ab.</summary>
     public static BitmapSource? Create(Photo p, out ImageInfo? info)
     {

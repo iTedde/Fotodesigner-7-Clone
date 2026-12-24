@@ -55,6 +55,7 @@ static class SelfTest
             if (part is "" or "alltag") await Everyday(folder);
             if (part is "" or "editor") await EditorPart(folder);
             if (part is "" or "gross") await Large(folder);
+            if (part is "" or "doppelt") await DuplicatePart(folder);
             Log.Add($"       Dauer {t.Elapsed.TotalSeconds:0} s");
         }
         catch (Exception ex) { _failed++; Log.Add("FEHLER " + ex); }
@@ -470,6 +471,117 @@ static class SelfTest
         ed.Doc.Dirty = false;
         win.Close();
     }
+
+    static async Task DuplicatePart(string folder)
+    {
+        string pics = Path.Combine(folder, "Doppelt");
+        string Pic(params string[] parts) => Path.Combine([pics, .. parts]);
+        for (int i = 0; i < 8; i++) Demo.WriteJpeg(Pic("Urlaub", $"BILD_{i}.jpg"), i, new DateTime(2024, 3, 1 + i));
+        Directory.CreateDirectory(Pic("Alt"));
+        File.Copy(Pic("Urlaub", "BILD_0.jpg"), Pic("Alt", "FotoStudio-Testbild.jpg"));
+        File.Copy(Pic("Urlaub", "BILD_0.jpg"), Pic("Alt", "FotoStudio-Testbild (2).jpg"));
+        File.Copy(Pic("Urlaub", "BILD_1.jpg"), Pic("Alt", "FotoStudio-Testbild (3).jpg"));
+        // gleiche Größe, anderer Inhalt
+        var twin = File.ReadAllBytes(Pic("Urlaub", "BILD_2.jpg")); twin[^40] ^= 1;
+        File.WriteAllBytes(Pic("Alt", "Fast.jpg"), twin);
+        Images.SaveJpeg(Images.Load(Pic("Urlaub", "BILD_4.jpg"), 500), Pic("Alt", "Klein.jpg"), quality: 70);
+        Images.SaveJpeg(Effects.Adjust(Images.Load(Pic("Urlaub", "BILD_4.jpg"), 0), 15, 10, 20), Pic("Alt", "Heller.jpg"));
+        File.WriteAllText(Pic("Alt", "kaputt.jpg"), "kein Bild");
+        bool linked = CreateHardLink(Pic("Alt", "Verknuepft.jpg"), Pic("Urlaub", "BILD_5.jpg"), IntPtr.Zero);
+
+        var lib = new Library(Path.Combine(folder, "DatenDoppelt"));
+        var win = new MainWindow(lib);
+        win.Show();
+        await lib.StartAsync();
+        await lib.AddRootAsync(pics);
+        await Until(() => lib.Photos.All(p => p.Indexed));
+        Photo P(string name) => lib.Photos.Single(p => p.Name == name);
+        var bin = P("FotoStudio-Testbild.jpg");
+        var album = lib.Albums[0];
+        lib.SetRating([P("BILD_0.jpg")], 4);
+        lib.SetRating([P("FotoStudio-Testbild (2).jpg")], 2);
+        lib.Assign([bin], lib.Categories[1], true);
+        lib.AddToAlbum(album, [P("BILD_7.jpg"), bin, P("BILD_6.jpg")]);
+
+        var w = new DuplicateWindow(lib);
+        w.Show();
+        await w.SearchAsync(false);
+        string Names(DupGroup g) => string.Join(",", g.Items.Select(i => i.Photo.Name).Order());
+        Check($"Doppelt: genau zwei Gruppen gleicher Dateien ({string.Join(" | ", w.Groups.Select(Names))})", w.Groups.Count == 2 && w.Groups.All(g => g.Exact)
+            && w.Groups.Any(g => Names(g) == "BILD_0.jpg,FotoStudio-Testbild (2).jpg,FotoStudio-Testbild.jpg") && w.Groups.Any(g => Names(g) == "BILD_1.jpg,FotoStudio-Testbild (3).jpg"));
+        Check("Doppelt: dieselbe Datei unter zwei Namen zählt nicht als Duplikat", linked && w.Groups.All(g => !Names(g).Contains("BILD_5")));
+        Check("Doppelt: Vorschlag behält das Foto mit Sternen und das ohne Kopie-Namen", w.Groups.SelectMany(g => g.Items).Where(i => !i.Selected).Select(i => i.Photo.Name).Order().SequenceEqual(["BILD_0.jpg", "BILD_1.jpg"]));
+        var keep = w.Groups.SelectMany(g => g.Items).Single(i => i.Photo.Name == "BILD_0.jpg");
+        keep.Selected = true;
+        Check("Doppelt: das letzte Foto einer Gruppe lässt sich nicht auswählen", !keep.Selected);
+
+        await w.SearchAsync(true);
+        Check($"Ähnlich: verkleinert und aufgehellt gefunden ({string.Join(" | ", w.Groups.Where(g => !g.Exact).Select(Names))})", w.Groups.Any(g => !g.Exact && Names(g) == "BILD_4.jpg,Heller.jpg,Klein.jpg"));
+        Check("Ähnlich: dieselbe Datei unter zwei Namen wird nicht gemeldet", w.Groups.All(g => !Names(g).Contains("BILD_5")));
+        Check("Ähnlich: nichts davon vorausgewählt", w.Groups.Where(g => !g.Exact).SelectMany(g => g.Items).All(i => !i.Selected));
+        await Until(() => w.Groups.SelectMany(g => g.Items).All(i => i.Photo.Thumb is not null), 5);
+        await Shot((FrameworkElement)w.Content, Path.Combine(folder, "doppelt.png"));
+
+        // Zwischen Suche und Löschen geändert: darf nicht gelöscht werden
+        var changed = File.ReadAllBytes(Pic("Urlaub", "BILD_1.jpg")); changed[^40] ^= 1;
+        File.WriteAllBytes(Pic("Urlaub", "BILD_1.jpg"), changed);
+        int gone = await w.DeleteAsync(false);
+        Check($"Doppelt: nur geprüfte Dateien gelöscht ({w.Info})", gone == 2 && File.Exists(Pic("Alt", "FotoStudio-Testbild (3).jpg")) && File.Exists(Pic("Urlaub", "BILD_0.jpg")) && !File.Exists(bin.FullPath) && bin.Missing);
+        var kept = P("BILD_0.jpg");
+        Check("Doppelt: Sterne, Kategorie und Albumplatz übernommen", kept.Rating == 4 && kept.Cats?.Contains(lib.Categories[1]) == true && album.Shown.Select(p => p.Name).SequenceEqual(["BILD_7.jpg", "BILD_0.jpg", "BILD_6.jpg"]));
+        w.Close();
+        win.Close();
+        using (var again = new Library(Path.Combine(folder, "DatenDoppelt")))
+            Check("Doppelt: Übernahme steht in der Datenbank", again.Photos.Single(p => p.Name == "BILD_0.jpg").Cats?.Count == 1 && again.Albums[0].Shown.Count == 3);
+
+        // Echte Fotos zum Eichen: die Hintergrundbilder von Windows, nur gelesen
+        var real = Directory.Exists(@"C:\Windows\Web") ? Directory.GetFiles(@"C:\Windows\Web", "*.jpg", SearchOption.AllDirectories) : [];
+        await Task.Run(() =>
+        {
+            var sig = new List<(string File, Signature Sig)>();
+            int tried = 0, hit = 0;
+            foreach (var f in real)
+            {
+                var img = Images.Load(f, 1200);
+                if (Duplicates.Describe(Images.Load(f, 64)) is not { } a) continue;
+                sig.Add((f, a));
+                int bw = img.PixelWidth, bh = img.PixelHeight;
+                BitmapSource[] variants =
+                [
+                    new TransformedBitmap(img, new ScaleTransform(0.1, 0.1)), new TransformedBitmap(Effects.Adjust(img, 20, 15, 30), new ScaleTransform(0.15, 0.15)),
+                    new TransformedBitmap(Effects.All.First(x => x.Name == "Schwarzweiß").Apply(img), new ScaleTransform(0.1, 0.1)),
+                    new TransformedBitmap(new CroppedBitmap(img, new Int32Rect(bw / 60, bh / 60, bw - bw / 60, bh - bh / 60)), new ScaleTransform(0.1, 0.1)), // leicht verwackelt wie bei Serienbildern
+                ];
+                foreach (var v in variants) { tried++; if (Duplicates.Describe(v) is { } b && Duplicates.Alike(a, b)) hit++; }
+            }
+            var pairs = from i in Enumerable.Range(0, sig.Count) from j in Enumerable.Range(i + 1, sig.Count - i - 1) where Duplicates.Alike(sig[i].Sig, sig[j].Sig) select $"{Path.GetFileName(sig[i].File)}~{Path.GetFileName(sig[j].File)}";
+            Log.Add($"       Echte Fotos: {sig.Count}, Varianten erkannt {hit}/{tried}, als ähnlich gemeldete Paare: {string.Join(", ", pairs)}");
+            Check("Ähnlich: mindestens 90 % der Varianten echter Fotos erkannt", tried == 0 || hit >= tried * 0.9);
+        });
+
+        // Geschwindigkeit: 100.000 Merkmale mit 1.000 eingestreuten Paaren; Lesen kleiner Vorschaubilder hochgerechnet
+        var rnd = new Random(4);
+        var many = new Signature?[100_000];
+        for (int i = 0; i < many.Length; i++)
+        {
+            if (i >= 99_000) { many[i] = many[i - 99_000]; continue; }
+            var g = new sbyte[256];
+            for (int k = 0; k < 256; k++) g[k] = (sbyte)rnd.Next(-90, 91);
+            many[i] = new((ulong)rnd.NextInt64(), (ulong)rnd.NextInt64(), g, MathF.Sqrt(g.Sum(v => (float)v * v)), 1.5f);
+        }
+        var t = Stopwatch.StartNew();
+        var found = await Task.Run(() => Duplicates.Group(many, null, default));
+        double group = t.Elapsed.TotalSeconds;
+        var thumb = Path.Combine(folder, "klein.jpg");
+        Images.SaveJpeg(Images.Load(Pic("Urlaub", "BILD_3.jpg"), 320), thumb, quality: 85);
+        t.Restart();
+        await Task.Run(() => Parallel.For(0, 1000, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 2) }, _ => Duplicates.Describe(Images.Load(thumb, 64))));
+        Log.Add($"       100.000 Fotos: Vergleich {group:0.0} s, Merkmale lesen etwa {t.Elapsed.TotalSeconds * 100:0} s");
+        Check("100.000 Fotos: Vergleich unter 20 s und alle Paare gefunden", group < 20 && found.Count == 1000);
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern bool CreateHardLink(string link, string existing, IntPtr security);
 
     static async Task Large(string folder)
     {
