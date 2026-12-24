@@ -15,6 +15,17 @@ public class Settings
     public bool Faces { get; set; }
     /// <summary>Letzte Sicherung, bei der alle Fotos dabei waren.</summary>
     public DateTime? LastBackup { get; set; }
+    /// <summary>Ab wann an die nächste Sicherung erinnert wird.</summary>
+    public DateTime? RemindBackup { get; set; }
+    public bool BackupReminder { get; set; } = true;
+
+    /// <summary>Ist eine Erinnerung fällig? Wer neu anfängt, hat erst einmal eine Woche Ruhe.</summary>
+    public bool BackupDue(DateTime now)
+    {
+        if (!BackupReminder) return false;
+        if (RemindBackup is null) { RemindBackup = LastBackup?.AddMonths(1) ?? now.AddDays(7); Save(); }
+        return now >= RemindBackup;
+    }
 
     public static Settings Current { get; set; } = new();
     static string? _file;
@@ -62,7 +73,7 @@ public class HelpWindow : Window
         ("Drucken", "Foto auswählen und auf „Drucken“ klicken. Mehrere Fotos wählst du aus, indem du die Strg-Taste gedrückt hältst und sie anklickst."),
         ("Mehrere Fotos auf einer Seite", "Links einen Ordner anklicken, dann oben auf „Collage“. Alle gewünschten Fotos anklicken und auf „Weiter“ klicken. Jetzt kannst du Anordnung und Überschrift wählen. Zum Schluss auf „Speichern“ oder „Drucken…“ klicken."),
         ("Diashow", "Auf „Diashow“ klicken. Mit der Esc-Taste oben links auf der Tastatur kommst du zurück."),
-        ("Fotos sichern", "Computer gehen irgendwann kaputt. Schließe ab und zu eine USB-Festplatte an und klicke auf „Sichern“, dann auf „Jetzt sichern“. Beim nächsten Mal werden nur die neuen Fotos kopiert. Hebe die Festplatte getrennt vom Computer auf."),
+        ("Fotos sichern", "Computer gehen irgendwann kaputt. Schließe ab und zu eine USB-Festplatte an und klicke auf „Sichern“, dann auf „Jetzt sichern“. Beim nächsten Mal werden nur die neuen Fotos kopiert. Hebe die Festplatte getrennt vom Computer auf. Etwa einmal im Monat erinnert dich eine gelbe Leiste daran."),
         ("Ein Foto löschen", "Auf „Löschen“ klicken. Das Foto kommt in den Papierkorb von Windows. Dort kannst du es wieder herausholen."),
     ];
 

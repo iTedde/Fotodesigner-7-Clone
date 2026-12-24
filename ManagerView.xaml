@@ -82,6 +82,7 @@
           <MenuItem Header="Importieren…" Click="Import"/>
           <MenuItem Header="Exportieren…" Click="Export"/>
           <MenuItem Header="Fotos sichern…" Click="OpenBackup"/>
+          <MenuItem x:Name="RemindMenu" Header="Ans Sichern erinnern" IsCheckable="True" Click="RemindToggled"/>
           <MenuItem Header="Drucken…" InputGestureText="Strg+P" Click="Print"/>
           <Separator/>
           <MenuItem Header="Beenden" Click="Exit"/>
@@ -161,6 +162,15 @@
       </StackPanel>
       <TextBox x:Name="PathBox" IsReadOnly="True" Margin="4" VerticalContentAlignment="Center"/>
     </DockPanel>
+
+    <!-- Erinnerung an die Fotosicherung -->
+    <Border x:Name="BackupNote" DockPanel.Dock="Top" Background="#FFE9A8" BorderBrush="#B87900" BorderThickness="0,0,0,1" Padding="12,6" Visibility="Collapsed">
+      <DockPanel>
+        <Button x:Name="BackupLater" DockPanel.Dock="Right" Content="Später" FontSize="14" Padding="14,5" Margin="8,0,0,0" VerticalAlignment="Center" Click="RemindLater" ToolTip="In einer Woche wieder erinnern"/>
+        <Button x:Name="BackupNow" DockPanel.Dock="Right" Content="Jetzt sichern…" FontSize="14" Padding="14,5" Margin="12,0,0,0" VerticalAlignment="Center" Click="OpenBackup"/>
+        <TextBlock x:Name="BackupNoteText" FontSize="14" Foreground="Black" TextWrapping="Wrap" VerticalAlignment="Center"/>
+      </DockPanel>
+    </Border>
 
     <!-- Untere Leiste -->
     <Border x:Name="ToolBottom" DockPanel.Dock="Bottom" Background="{StaticResource MBar}" Padding="4,2">

@@ -55,7 +55,7 @@ public partial class ManagerView : UserControl
     {
         _lib = lib;
         _source = AllPhotos;
-        lib.Changed += () => { FillNavigation(); Refresh(); };
+        lib.Changed += () => { FillNavigation(); Refresh(); ShowReminder(); };
         lib.Progress += t => Status.Text = t;
         lib.FacesChanged += () => { FillPersons(); if (_source.Person is not null || Search.Text != "") Refresh(); else if (Current is { } p) InfoText.Text = InfoFor(p, ""); };
         FillFolderTree();
@@ -967,7 +967,20 @@ public partial class ManagerView : UserControl
         Status.Text = w.Summary;
     }
 
-    void OpenBackup(object s, RoutedEventArgs e) => new BackupWindow(_lib) { Owner = Win }.ShowDialog();
+    void OpenBackup(object s, RoutedEventArgs e) { new BackupWindow(_lib) { Owner = Win }.ShowDialog(); ShowReminder(); }
+
+    /// <summary>Leiste statt Meldungsfenster: stört nicht beim Ansehen der Fotos.</summary>
+    public void ShowReminder()
+    {
+        var c = Settings.Current;
+        RemindMenu.IsChecked = c.BackupReminder;
+        BackupNote.Visibility = _lib.Photos.Count > 0 && c.BackupDue(DateTime.Now) ? Visibility.Visible : Visibility.Collapsed;
+        BackupNoteText.Text = c.LastBackup is { } d ? $"Deine Fotos wurden zuletzt am {d:d. MMMM yyyy} gesichert. Es ist Zeit für eine neue Sicherung."
+            : "Deine Fotos sind noch nicht vollständig gesichert. Geht der Computer kaputt, sind sie weg.";
+    }
+
+    void RemindLater(object s, RoutedEventArgs e) { Settings.Current.RemindBackup = DateTime.Now.AddDays(7); Settings.Save(); ShowReminder(); }
+    void RemindToggled(object s, RoutedEventArgs e) { Settings.Current.BackupReminder = RemindMenu.IsChecked; Settings.Save(); ShowReminder(); }
 
     void FindDuplicates(object s, RoutedEventArgs e) => new DuplicateWindow(_lib) { Owner = Win }.ShowDialog();
 

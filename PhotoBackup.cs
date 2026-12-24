@@ -447,6 +447,7 @@ public class BackupWindow : Window
             else
             {
                 text = $"Fertig! {(plan.Todo.Count == 0 ? "Es gab nichts Neues." : $"Neu gesichert: {r.Copied:N0}. Damit sind alle {plan.Total:N0} Fotos und Videos gesichert.")}{(_target.Drive ? " Du kannst die Festplatte jetzt abziehen und an einem sicheren Ort aufheben." : "")}";
+                if (!NextToPhotos) { Settings.Current.RemindBackup = DateTime.Now.AddMonths(1); Settings.Save(); }
                 if (plan.Offline.Count == 0 && plan.SameDisk.Count == 0 && plan.CloudOnly == 0 && plan.Unreadable.Count == 0 && !NextToPhotos) { Settings.Current.LastBackup = DateTime.Now; Settings.Save(); ShowLast(); }
             }
             text += Notes(plan);

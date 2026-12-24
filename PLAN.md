@@ -11,7 +11,8 @@ Nur für den privaten Gebrauch, mit eigenem Namen, eigenen Symbolen und eigenem 
 - Bis 100.000 Fotos (JPG, PNG, HEIC); bei RAW wird das enthaltene, von der Kamera entwickelte JPG benutzt; ist es klein, entwickelt Windows zum Bearbeiten
 - Originale werden nie verändert, Bearbeitungen als neue Datei daneben; Löschen nur in den Papierkorb
 - Sterne, Kategorien und Alben in einer Datenbank, mit automatischer Sicherung und Export
-- Fotosicherung auf eine andere Festplatte als gewöhnliche Dateien; dort wird nie etwas gelöscht oder überschrieben
+- Fotosicherung auf eine andere Festplatte als gewöhnliche Dateien; dort wird nie etwas gelöscht oder überschrieben;
+  monatliche Erinnerung als Leiste, abschaltbar im Menü „Datei“
 - Fotos auf abgezogenen Platten bleiben als „nicht verbunden“ sichtbar
 - Eigene Projektdatei für Texte und Ebenen, nur auf ausdrückliches Speichern
 - Gesichtserkennung nur lokal und erst nach Start von Hand; Gesichter und Namen lassen sich komplett löschen

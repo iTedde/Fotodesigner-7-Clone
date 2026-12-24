@@ -716,6 +716,17 @@ static class SelfTest
         Check("Einfach: höchstens 30 Fotos, mit Hinweis", many.List.SelectedItems.Count == 30 && many.Next.IsEnabled);
         many.Close();
 
+        // Erinnerung ans Sichern
+        m.ShowReminder();
+        Check("Einfach: keine Erinnerung in der ersten Woche", !m.BackupNote.IsVisible && Settings.Current.RemindBackup > DateTime.Now.AddDays(6));
+        Settings.Current.RemindBackup = DateTime.Now.AddDays(-1);
+        m.ShowReminder();
+        win.UpdateLayout();
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "vc-erinnerung.png"));
+        Check("Einfach: Erinnerung erscheint als Leiste", m.BackupNote.IsVisible && m.BackupNoteText.Text.Contains("noch nicht") && Fits(m.BackupNote, win));
+        Click("Später");
+        Check("Einfach: „Später“ gibt eine Woche Ruhe, auch nach Neustart", !m.BackupNote.IsVisible && System.Text.Json.JsonSerializer.Deserialize<Settings>(File.ReadAllText(Path.Combine(folder, "einstellungen.json")))!.RemindBackup > DateTime.Now.AddDays(6));
+
         var help = new HelpWindow(); help.Show();
         await Shot((FrameworkElement)help.Content, Path.Combine(folder, "v6-hilfe.png"));
         help.Close();
@@ -906,6 +917,13 @@ static class SelfTest
         Check("Sichern: Platten werden an der Kennung erkannt", Top('E', 1) == "Laufwerk E" && Top('F', 1) == "Laufwerk E" && Top('E', 2) == "Laufwerk E 2" && Top('E', 2) == "Laufwerk E 2" && Top('G', 0) == "Laufwerk G");
         Check("Sichern: Windows-Platte wird nicht als Ziel angeboten", PhotoBackup.DiskOf(folder) >= 0 && PhotoBackup.SameDisk(folder, folder) && PhotoBackup.FindDrives().All(d => !d.Path.StartsWith(Path.GetPathRoot(Environment.SystemDirectory)!)));
 
+        // Erinnerung
+        var day = new DateTime(2026, 1, 31);
+        var set = new Settings { LastBackup = day };
+        Check("Sichern: Erinnerung einen Monat nach der letzten Sicherung", !set.BackupDue(day.AddDays(27)) && set.BackupDue(day.AddDays(28)));
+        var off = new Settings { LastBackup = day, BackupReminder = false };
+        Check("Sichern: Erinnerung abschaltbar", !off.BackupDue(day.AddYears(1)));
+
         // Fenster mit echter Sammlung
         var lib = new Library(Path.Combine(folder, "DatenSichern"));
         await lib.StartAsync();
@@ -922,11 +940,11 @@ static class SelfTest
         await Shot((FrameworkElement)win.Content, Path.Combine(folder, "sichern-1.png"));
         Demo.WriteJpeg(Path.Combine(pics, "Neu_5.jpg"), 24, DateTime.Now);
         await win.RunAsync();
-        Check("Sichern: Kopie auf derselben Platte gilt nicht als vollständige Sicherung", win.Info.StartsWith("Fertig!") && Settings.Current.LastBackup is null);
+        Check("Sichern: Kopie auf derselben Platte gilt nicht als vollständige Sicherung", win.Info.StartsWith("Fertig!") && Settings.Current.LastBackup is null && Settings.Current.RemindBackup is null);
         win.SameDisk = (_, _) => false;
         await win.CompareAsync(usb, false);
         await win.RunAsync();
-        Check("Sichern: Fenster meldet Fertig und merkt sich das Datum", win.Info.StartsWith("Fertig!") && win.Result is { Copied: 1 } && Settings.Current.LastBackup > DateTime.Now.AddMinutes(-1));
+        Check("Sichern: Fenster meldet Fertig und merkt sich das Datum", win.Info.StartsWith("Fertig!") && win.Result is { Copied: 1 } && Settings.Current.LastBackup > DateTime.Now.AddMinutes(-1) && Settings.Current.RemindBackup > DateTime.Now.AddDays(27));
         await Shot((FrameworkElement)win.Content, Path.Combine(folder, "sichern-2.png"));
         var saved = Directory.GetFiles(Path.Combine(dir, "Sterne und Alben"), "*.db").MaxBy(f => new FileInfo(f).Length)!; // die übrigen sind Attrappen von oben
         var restored = Path.Combine(folder, "DatenZurueck");
