@@ -1,0 +1,6 @@
+﻿Modelle für die Gesichtserkennung, unverändert aus https://github.com/opencv/opencv_zoo
+
+face_detection_yunet_2026may.onnx        YuNet, findet Gesichter      MIT-Lizenz (LIZENZ-face_detection_yunet.txt)
+face_recognition_sface_2021dec.onnx      SFace, vergleicht Gesichter  Apache-Lizenz 2.0 (LIZENZ-face_recognition_sface.txt)
+
+Beide rechnen nur auf diesem PC.

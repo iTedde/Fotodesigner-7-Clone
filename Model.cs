@@ -46,6 +46,10 @@ public class Photo : INotifyPropertyChanged
     public long MTime;
     public bool Indexed, Missing;
     public List<Category>? Cats;
+    /// <summary>Gefundene Gesichter; die Liste wird bei erneuter Suche ersetzt.</summary>
+    public List<Face>? Faces;
+    /// <summary>Zustand der Datei bei der letzten Gesichtersuche, leer = noch nie.</summary>
+    internal string FaceStamp = "";
 
     int _rating, _rotation, _width, _height;
     DateTime _date;
@@ -70,6 +74,7 @@ public class Photo : INotifyPropertyChanged
     public string Stars => new('★', Rating);
     public string Dimensions => Width == 0 ? "" : Rotation % 180 == 0 ? $"{Width} × {Height}" : $"{Height} × {Width}";
     public string CategoryText => Cats is null ? "" : string.Join(", ", Cats.Select(c => c.Name));
+    public string PersonText => Faces is null ? "" : string.Join(", ", Faces.Where(f => f.Person is not null).Select(f => f.Person!.Name).Distinct().Order());
     public Visibility OfflineVisibility => Root.Online ? Visibility.Collapsed : Visibility.Visible;
     public Visibility VideoVisibility => IsVideo ? Visibility.Visible : Visibility.Collapsed;
 

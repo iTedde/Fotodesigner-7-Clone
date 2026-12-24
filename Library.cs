@@ -12,7 +12,7 @@ namespace FotoStudio;
 /// Verschwundene Dateien werden nur als fehlend markiert, damit Sterne und Alben beim Wiederauftauchen erhalten sind.
 /// Öffentliche Methoden laufen auf dem UI-Thread, Einlesen und Vorschau im Hintergrund.
 /// </summary>
-public sealed class Library : IDisposable
+public sealed partial class Library : IDisposable
 {
     readonly SqliteConnection _db;
     readonly object _dbLock = new();
@@ -63,6 +63,7 @@ public sealed class Library : IDisposable
                 PhotoId INTEGER NOT NULL REFERENCES Photos(Id) ON DELETE CASCADE, Pos INTEGER NOT NULL, PRIMARY KEY(AlbumId, PhotoId)) WITHOUT ROWID;
             CREATE INDEX IF NOT EXISTS ApPhoto ON AlbumPhotos(PhotoId);
             """);
+        CreateFaceTables();
         if ((long)Scalar("PRAGMA user_version")! == 0)
         {
             foreach (var c in new[] { "Familie & Freunde", "Urlaub", "Natur", "Tiere", "Feste & Feiern", "Freizeit & Hobby" })
@@ -147,6 +148,7 @@ public sealed class Library : IDisposable
         var albums = new Dictionary<long, Album>();
         Read("SELECT Id, Name FROM Albums ORDER BY Id", r => { var a = new Album { Id = r.GetInt64(0), Name = r.GetString(1) }; albums[a.Id] = a; Albums.Add(a); });
         Read("SELECT AlbumId, PhotoId FROM AlbumPhotos ORDER BY Pos", r => albums[r.GetInt64(0)].All.Add(photos[r.GetInt64(1)]));
+        LoadFaces(photos);
         Publish(false);
     }
 
@@ -331,7 +333,13 @@ public sealed class Library : IDisposable
         catch (Exception) when (_stop.IsCancellationRequested) { } // Programm wird gerade beendet
         catch (Exception e) when (e is IOException or SqliteException) { Progress?.Invoke($"Einlesen fehlgeschlagen: {e.Message}"); }
         finally { _scanGate.Release(); }
-        _ = IndexAsync();
+        _ = IndexThenFacesAsync();
+    }
+
+    async Task IndexThenFacesAsync()
+    {
+        await IndexAsync();
+        if (Settings.Current.Faces && !_stop.IsCancellationRequested && await FindFacesAsync() is { } problem) Progress?.Invoke(problem.Split((char)10)[0]);
     }
 
     (List<Photo> Added, bool Changed) Compare(Root root, List<Photo> known, List<Photo> lost, CancellationToken ct)
@@ -542,6 +550,7 @@ public sealed class Library : IDisposable
                 if (from.Rating > to.Rating) SetRating([to], from.Rating);
                 if (to.Rotation == 0 && from.Rotation != 0) Rotate([to], from.Rotation);
                 foreach (var c in from.Cats?.ToList() ?? []) Assign([to], c, true);
+                InheritFaces(from, to);
             }
         });
         foreach (var a in Albums)

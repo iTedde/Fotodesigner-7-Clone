@@ -13,6 +13,7 @@ Nur für den privaten Gebrauch, mit eigenem Namen, eigenen Symbolen und eigenem 
 - Sterne, Kategorien und Alben in einer Datenbank, mit automatischer Sicherung und Export
 - Fotos auf abgezogenen Platten bleiben als „nicht verbunden“ sichtbar
 - Eigene Projektdatei für Texte und Ebenen, nur auf ausdrückliches Speichern
+- Gesichtserkennung nur lokal und erst nach Start von Hand; Gesichter und Namen lassen sich komplett löschen
 - Videos nur als Vorschaubild, Wiedergabe im Standardplayer; Drucken über den Windows-Dialog
 
 - Muss auch für Einsteiger leicht bedienbar sein: Der einfache Modus mit großen beschrifteten Knöpfen ist die Vorgabe,
@@ -26,7 +27,7 @@ Filmstreifen/Miniaturen/Liste, Sterne, Suche, Vollbild-Diashow, Kameraimport, Op
 **Bearbeiten:** Zuschneiden, Drehen, Helligkeit, Farbe, Schärfe, 1 Klick, rote Augen, Klonpinsel,
 Auswahl mit selektiver Korrektur, Text, einfache Ebenen, etwa zehn Effekte, Rückgängig
 
-**Version 2:** Duplikatsuche (fertig), Stapelverarbeitung (fertig), Gesichtserkennung, Panorama (fertig), Kunstfilter (fertig), Objektentfernung (fertig)
+**Version 2:** Duplikatsuche (fertig), Stapelverarbeitung (fertig), Gesichtserkennung (fertig), Panorama (fertig), Kunstfilter (fertig), Objektentfernung (fertig)
 
 **Entfällt:** Brennen, Online-Album, Fotobestellung, Photoshop-Plug-ins
 
@@ -38,4 +39,4 @@ Auswahl mit selektiver Korrektur, Text, einfache Ebenen, etwa zehn Effekte, Rüc
 
 Daten (Datenbank, Vorschaubilder, Sicherungen, fehler.log): `%LOCALAPPDATA%\FotoStudio`
 
-Selbsttest: `FotoStudio.exe --selbsttest <neuer Ordner> [alltag|editor|gross|doppelt|stapel|einfach|panorama]` (Ergebnis in `ergebnis.txt`, dazu Bildschirmfotos)
+Selbsttest: `FotoStudio.exe --selbsttest <neuer Ordner> [alltag|editor|gross|doppelt|stapel|einfach|panorama|gesichter]` (Ergebnis in `ergebnis.txt`, dazu Bildschirmfotos)

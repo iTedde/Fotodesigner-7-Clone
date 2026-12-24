@@ -19,10 +19,12 @@ public record FolderInfo(string Path, string Name, DateTime Date, int Count, Pho
     public string Info => $"{Date:dd.MM.yyyy} · {Count:N0} Bilder" + (Root.Online ? "" : "\nnicht verbunden");
 }
 
+public record PersonInfo(Person Who, string Name, string Info, Face? Cover);
+
 public partial class ManagerView : UserControl
 {
     /// <summary>Was in der Mitte gezeigt wird. Get wird bei jeder Änderung des Bestands neu ausgewertet.</summary>
-    record Source(string Title, string Path, Func<IEnumerable<Photo>> Get, bool Ordered = false, Album? Album = null, Category? Category = null);
+    record Source(string Title, string Path, Func<IEnumerable<Photo>> Get, bool Ordered = false, Album? Album = null, Category? Category = null, Person? Person = null);
 
     readonly Stack<Source> _history = new();
     readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
@@ -55,6 +57,7 @@ public partial class ManagerView : UserControl
         _source = AllPhotos;
         lib.Changed += () => { FillNavigation(); Refresh(); };
         lib.Progress += t => Status.Text = t;
+        lib.FacesChanged += () => { FillPersons(); if (_source.Person is not null || Search.Text != "") Refresh(); else if (Current is { } p) InfoText.Text = InfoFor(p, ""); };
         FillFolderTree();
         FillNavigation();
         AlbumBox.SelectedIndex = 0;
@@ -140,6 +143,7 @@ public partial class ManagerView : UserControl
 
         FillCategories();
         FillAlbums();
+        FillPersons();
         _updating = false;
     }
 
@@ -247,7 +251,7 @@ public partial class ManagerView : UserControl
         // Eine Suche geht immer über den gesamten Bestand.
         var list = words.Length == 0 ? _source.Get() : _lib.Photos.Where(p =>
         {
-            var text = $"{p.Name} {p.Folder} {p.CategoryText} {p.Camera} {p.Date:dd.MM.yyyy MMMM}";
+            var text = $"{p.Name} {p.Folder} {p.CategoryText} {p.PersonText} {p.Camera} {p.Date:dd.MM.yyyy MMMM}";
             return words.All(w => text.Contains(w, StringComparison.CurrentCultureIgnoreCase));
         });
         if (!(_source.Ordered && words.Length == 0))
@@ -338,6 +342,7 @@ public partial class ManagerView : UserControl
         if (details != "") l.Add(details);
         l.Add($"Wertung: {(p.Rating == 0 ? "keine" : p.Stars)}");
         l.Add($"Kategorien: {(p.CategoryText == "" ? "keine" : p.CategoryText)}");
+        if (p.PersonText != "") l.Add($"Personen: {p.PersonText}");
         l.Add($"Ordner: {p.Folder}");
         return string.Join("\n", l);
     }
@@ -508,6 +513,106 @@ public partial class ManagerView : UserControl
         Status.Text = $"{photos.Count:N0} Datei(en) {(on ? "in" : "aus")} „{c.Name}“{(on ? "" : " entfernt")}";
         if (Current is { } p) InfoText.Text = InfoFor(p, "");
         if (_source.Category == c) Refresh();
+    }
+
+    // ---- Personen ----
+
+    void FillPersons()
+    {
+        bool before = _updating;
+        _updating = true;
+        var keep = (PersonList.SelectedItem as PersonInfo)?.Who;
+        var faces = _lib.Faces.ToList();
+        var by = faces.Where(f => f.Person is not null).ToLookup(f => f.Person!);
+        var list = _lib.Persons.Select(p =>
+        {
+            int n = by[p].Select(f => f.Photo).Distinct().Count();
+            return new PersonInfo(p, p.Name, n == 1 ? "1 Foto" : $"{n:N0} Fotos", by[p].OrderBy(f => f.State).ThenByDescending(f => f.Pixels).FirstOrDefault());
+        }).ToList();
+        PersonList.ItemsSource = list;
+        PersonList.SelectedItem = list.FirstOrDefault(p => p.Who == keep);
+        FacesButton.Content = _lib.FacesRunning ? "Suche anhalten" : "Gesichter suchen";
+        int open = faces.Count(f => f.State == FaceState.Unknown);
+        WhoButton.IsEnabled = open > 0;
+        FacesInfo.Text = faces.Count == 0 ? "Sucht in deinen Fotos nach Gesichtern. Alles bleibt auf diesem Computer." : $"{faces.Count:N0} Gesichter, davon {open:N0} ohne Namen";
+        _updating = before;
+    }
+
+    Source PersonSource(Person p) => new(p.Name, $"Personen › {p.Name}", () => _lib.PhotosOf(p), Person: p);
+
+    void PersonPicked(object s, SelectionChangedEventArgs e) { if (!_updating && PersonList.SelectedItem is PersonInfo p) Show(PersonSource(p.Who)); }
+
+    async void FindFaces(object s, RoutedEventArgs e)
+    {
+        if (_lib.FacesRunning)
+        {
+            Settings.Current.Faces = false;
+            Settings.Save();
+            _lib.StopFaces();
+            return;
+        }
+        int photos = _lib.Photos.Count(_lib.FacesPending);
+        if (!Settings.Current.Faces)
+        {
+            if (MessageBox.Show(Win, $"Das Programm sucht jetzt in {photos:N0} Fotos nach Gesichtern. Danach kannst du ihnen Namen geben.\n\nAlles bleibt auf diesem Computer, nichts wird ins Internet geschickt. Du kannst währenddessen weiterarbeiten. Neue Fotos werden später von selbst durchsucht.\n\nJetzt starten?",
+                "Gesichter suchen", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            Settings.Current.Faces = true;
+            Settings.Save();
+        }
+        if (await _lib.FindFacesAsync() is { } problem)
+        {
+            Settings.Current.Faces = false;
+            Settings.Save();
+            MessageBox.Show(Win, problem, "Gesichter suchen", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        else if (Settings.Current.Faces) Status.Text = photos == 0 ? "Alle Fotos sind schon durchsucht" : WhoButton.IsEnabled ? "Fertig. Klicke jetzt auf „Wer ist das?“" : "Fertig, keine unbekannten Gesichter";
+    }
+
+    async void NameFaces(object s, RoutedEventArgs e) => await AskNames(null);
+
+    async Task AskNames(List<Face>? only)
+    {
+        var w = new FacesWindow(_lib, only) { Owner = Win };
+        w.ShowDialog();
+        if (!w.Changed) return;
+        FillPersons();
+        await _lib.AssignFacesAsync();
+        Status.Text = "Namen gespeichert, ähnliche Gesichter sind zugeordnet";
+    }
+
+    Person? PickedPerson()
+    {
+        if (PersonList.SelectedItem is PersonInfo p) return p.Who;
+        Status.Text = "Bitte zuerst links eine Person anklicken";
+        return null;
+    }
+
+    void RenamePerson(object s, RoutedEventArgs e)
+    {
+        if (PickedPerson() is not { } p || Dialogs.Ask(Win, "Person umbenennen", "Neuer Name:", p.Name) is not { } name || string.IsNullOrWhiteSpace(name)) return;
+        if (_lib.Persons.Any(o => o != p && o.Name.Equals(name.Trim(), StringComparison.CurrentCultureIgnoreCase))
+            && MessageBox.Show(Win, $"„{name.Trim()}“ gibt es schon. Beide zu einer Person zusammenlegen?", "Person umbenennen", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        Show(PersonSource(_lib.RenamePerson(p, name)), remember: false);
+    }
+
+    void DeletePerson(object s, RoutedEventArgs e)
+    {
+        if (PickedPerson() is not { } p) return;
+        if (MessageBox.Show(Win, $"„{p.Name}“ aus der Personenliste entfernen? Die Fotos bleiben erhalten.", "Person entfernen", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        _lib.DeletePerson(p);
+        if (_source.Person == p) Show(AllPhotos, remember: false);
+    }
+
+    async void ClearFaces(object s, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(Win, "Alle gefundenen Gesichter und alle Personennamen löschen? Die Fotos bleiben erhalten.\n\nAuch in den automatischen Sicherungen der Datenbank stehen Gesichter und Namen. Sie werden nach und nach durch neue ersetzt.",
+            "Gesichter und Namen löschen", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        Settings.Current.Faces = false;
+        Settings.Save();
+        try { await _lib.ClearFacesAsync(); }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException) { MessageBox.Show(Win, x.Message, "Gesichter und Namen löschen", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        if (_source.Person is not null) Show(AllPhotos, remember: false);
+        Status.Text = "Gesichter und Namen sind gelöscht";
     }
 
     // ---- Alben ----
@@ -954,6 +1059,9 @@ public partial class ManagerView : UserControl
         for (int i = 5; i >= 0; i--) { int n = i; Add(n == 0 ? "Keine" : new string('★', n), (_, _) => Rate(n), stars); }
         menu.Items.Add(stars);
         Add("Ins Album", ToAlbum);
+        if (_source.Person is { } who) Add($"Das ist nicht {who.Name}", async (_, _) => { _lib.NotPerson(sel, who); await _lib.AssignFacesAsync(); });
+        var nameless = sel.Take(20).SelectMany(p => p.Faces ?? []).Where(f => f.Person is null).ToList();
+        if (nameless.Count > 0) Add("Wer ist das?", async (_, _) => await AskNames(nameless));
         menu.Items.Add(new Separator());
         Add("Stapelverarbeitung…", OpenBatch);
         if (sel.Count(p => !p.IsVideo) > 1) Add("Panorama erstellen…", OpenPanorama);
@@ -992,7 +1100,7 @@ public partial class ManagerView : UserControl
         Visibility more = on ? Visibility.Visible : Visibility.Collapsed, easy = on ? Visibility.Collapsed : Visibility.Visible;
         MenuBar.Visibility = IconBar.Visibility = PathBar.Visibility = ToolBottom.Visibility = more;
         EasyBar.Visibility = EasyBottom.Visibility = easy;
-        foreach (var h in new[] { FoldersHeader, CategoryHeader, DbHeader, AlbumsHeader, InfoHeader, PreviewHeader }) h.Visibility = more;
+        foreach (var h in new[] { FoldersHeader, CategoryHeader, PersonsHeader, DbHeader, AlbumsHeader, InfoHeader, PreviewHeader }) h.Visibility = more;
         if (!on)
         {
             // Nichts darf versteckt weiterwirken: Suche, Optimieren und andere Ansichten zurücknehmen.

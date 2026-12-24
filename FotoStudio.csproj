@@ -14,6 +14,17 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+    <Content Include="Modelle\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <!-- Die Gesichtserkennung braucht die Visual-C++-Laufzeit. Mitgeliefert startet sie auch auf PCs, auf denen sie fehlt. -->
+  <Target Name="CopyRuntime" AfterTargets="Publish">
+    <ItemGroup>
+      <VcRuntime Include="$(SystemRoot)\System32\msvcp140.dll;$(SystemRoot)\System32\msvcp140_1.dll;$(SystemRoot)\System32\vcruntime140.dll;$(SystemRoot)\System32\vcruntime140_1.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(VcRuntime)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+    <Delete Files="$(PublishDir)onnxruntime.lib;$(PublishDir)onnxruntime_providers_azure.lib;$(PublishDir)onnxruntime_providers_shared.lib" />
+  </Target>
 
 </Project>

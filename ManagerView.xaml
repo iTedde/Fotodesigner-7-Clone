@@ -97,6 +97,7 @@
           <MenuItem Header="Ordner aus der Datenbank entfernen" x:Name="RemoveRootMenu" SubmenuOpened="RemoveRootOpened"><MenuItem Header="-"/></MenuItem>
           <MenuItem Header="Alle Ordner neu einlesen" Click="Rescan"/>
           <MenuItem Header="Doppelte Fotos suchen…" Click="FindDuplicates"/>
+          <MenuItem Header="Gesichter und Namen löschen…" Click="ClearFaces"/>
           <Separator/>
           <MenuItem Header="Datenbank sichern…" Click="BackupDb"/>
           <MenuItem Header="Datenbank wiederherstellen…" Click="RestoreDb"/>
@@ -140,7 +141,7 @@
     <DockPanel x:Name="PathBar" DockPanel.Dock="Top" Background="{StaticResource MBar}">
       <TextBlock Style="{StaticResource Ic}" Text="&#xE721;" Margin="10,0,4,0"/>
       <TextBox x:Name="Search" Width="170" VerticalContentAlignment="Center" Margin="0,4" TextChanged="SearchChanged"
-               ToolTip="Sucht in allen Fotos: Name, Ordner, Kategorie, Kamera, Datum. Mehrere Wörter müssen alle passen, z. B. „Urlaub 2024“."/>
+               ToolTip="Sucht in allen Fotos: Name, Ordner, Kategorie, Person, Kamera, Datum. Mehrere Wörter müssen alle passen, z. B. „Urlaub 2024“."/>
       <Button Style="{StaticResource Flat}" Click="Back" ToolTip="Zurück"><TextBlock Style="{StaticResource Ic}" Text="&#xE72B;"/></Button>
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
         <RadioButton x:Name="ModeStrip" Style="{StaticResource FlatToggle}" IsChecked="True" Checked="ViewMode" ToolTip="Filmstreifen"><TextBlock Style="{StaticResource Ic}" Text="&#xE8B9;"/></RadioButton>
@@ -216,6 +217,28 @@
           </StackPanel>
           <TextBlock DockPanel.Dock="Bottom" Text="Tipp: Fotos auf eine Kategorie ziehen" FontSize="11" Margin="6,4" TextWrapping="Wrap"/>
           <TreeView x:Name="CategoryTree" Background="Transparent" BorderThickness="0" SelectedItemChanged="TreePicked" AllowDrop="True" DragOver="CategoryDragOver" Drop="CategoryDrop"/>
+        </DockPanel>
+        <ToggleButton Style="{StaticResource AccHeader}" Content="Personen" x:Name="PersonsHeader"/>
+        <DockPanel Background="{StaticResource MPanel}">
+          <StackPanel DockPanel.Dock="Top" Margin="4">
+            <Button x:Name="FacesButton" Content="Gesichter suchen" Padding="6" Click="FindFaces"/>
+            <Button x:Name="WhoButton" Content="Wer ist das?" Padding="6" Margin="0,4,0,0" Click="NameFaces" ToolTip="Unbekannten Gesichtern Namen geben"/>
+            <TextBlock x:Name="FacesInfo" FontSize="11" TextWrapping="Wrap" Margin="2,4,0,0"/>
+            <StackPanel Orientation="Horizontal">
+              <Button Style="{StaticResource Flat}" Click="RenamePerson" ToolTip="Person umbenennen"><TextBlock Style="{StaticResource Ic}" Text="&#xE70F;"/></Button>
+              <Button Style="{StaticResource Flat}" Click="DeletePerson" ToolTip="Person entfernen (Fotos bleiben)"><TextBlock Style="{StaticResource Ic}" Text="&#xE74D;" Foreground="#B01E10"/></Button>
+            </StackPanel>
+          </StackPanel>
+          <ListBox x:Name="PersonList" Background="Transparent" BorderThickness="0" SelectionChanged="PersonPicked" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemContainerStyle="{StaticResource PhotoItem}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <DockPanel>
+                  <Image Source="{Binding Cover.Image}" Width="44" Height="44" Stretch="UniformToFill" Margin="2,2,8,2"/>
+                  <StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Info}" FontSize="11"/></StackPanel>
+                </DockPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
         </DockPanel>
         <ToggleButton Style="{StaticResource AccHeader}" Content="Datenbank" x:Name="DbHeader"/>
         <TreeView x:Name="DbTree" Background="{StaticResource MPanel}" SelectedItemChanged="TreePicked"/>

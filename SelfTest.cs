@@ -61,6 +61,7 @@ static class SelfTest
             if (part is "" or "stapel") await BatchPart(folder);
             if (part is "" or "doppelt") await DuplicatePart(folder);
             if (part is "" or "panorama") await PanoramaPart(folder);
+            if (part is "" or "gesichter") await FacesPart(folder);
             Log.Add($"       Dauer {t.Elapsed.TotalSeconds:0} s");
         }
         catch (Exception ex) { _failed++; Log.Add("FEHLER " + ex); }
@@ -853,6 +854,140 @@ static class SelfTest
         quit.Show();
         quit.Close();
         Check("Panorama: Schließen während der Berechnung", await Until(() => !quit.IsVisible) && Directory.GetFiles(pics).Length == before.Count + 2);
+    }
+
+    static async Task FacesPart(string folder)
+    {
+        string pics = Path.Combine(folder, "Leute"), data = Path.Combine(folder, "DatenLeute");
+        for (int i = 0; i < 12; i++) Demo.WriteJpeg(Path.Combine(pics, $"L_{i:00}.jpg"), i, new DateTime(2025, 7, 1 + i));
+        var before = Directory.GetFiles(pics).ToDictionary(f => f, Hash);
+        var lib = new Library(data);
+        var win = new MainWindow(lib);
+        win.Show();
+        var m = win.Manager;
+        await lib.StartAsync();
+        await lib.AddRootAsync(pics);
+        await Until(() => lib.Photos.All(p => p.Indexed));
+        Photo P(int i) => lib.Photos.Single(p => p.Name == $"L_{i:00}.jpg");
+        var problem = await lib.FindFacesAsync();
+        Check($"Gesichter: Suche startet, Landschaften haben keine ({problem})", problem is null && !lib.Photos.Any(lib.FacesPending) && !lib.Faces.Any());
+
+        // Drei gedachte Personen, deren Merkmale leicht schwanken
+        var rnd = new Random(3);
+        float[] Dir() { var v = new float[128]; for (int i = 0; i < 128; i++) v[i] = (float)(Math.Sqrt(-2 * Math.Log(1 - rnd.NextDouble())) * Math.Cos(2 * Math.PI * rnd.NextDouble())); return v; }
+        sbyte[] Near(float[] c, float noise) { var n = Dir(); return FaceEngine.Pack(c.Select((x, i) => x + noise * n[i]).ToArray()); }
+        float[] a = Dir(), b = Dir(), c3 = Dir();
+        for (int i = 0; i < 6; i++) lib.AddFaceForTest(P(i), Near(a, 0.5f));
+        for (int i = 3; i < 7; i++) lib.AddFaceForTest(P(i), Near(b, 0.5f));
+        lib.AddFaceForTest(P(8), Near(c3, 0.5f));
+        var groups = await lib.GroupFacesAsync();
+        Check($"Gesichter: nach Personen gebündelt ({string.Join("/", groups.Select(g => g.Count))})", groups.Select(g => g.Count).SequenceEqual([6, 4, 1]));
+
+        var w = new FacesWindow(lib);
+        w.Show();
+        await Until(() => w.Ready);
+        Check("Gesichter: Fenster zeigt die häufigste Person zuerst", w.Shown.Count == 6 && w.Questions == 3);
+        ((ToggleButton)((System.Windows.Controls.StackPanel)((System.Windows.Controls.ScrollViewer)((System.Windows.Controls.DockPanel)w.Content).Children[4]).Content).Children.OfType<System.Windows.Controls.WrapPanel>().Single().Children[5]).IsChecked = true;
+        w.Save("Anna");
+        w.Save("  ");
+        Check("Gesichter: leerer Name wird abgelehnt", w.Questions == 2 && w.Status.Contains("Namen"));
+        w.Save("Opa Karl");
+        w.Close();
+        Person anna = lib.Persons.Single(p => p.Name == "Anna"), karl = lib.Persons.Single(p => p.Name == "Opa Karl");
+        Check("Gesichter: abgewähltes Gesicht bleibt unbenannt", lib.Faces.Count(f => f.Person == anna) == 5);
+        lib.AddFaceForTest(P(9), Near(a, 0.5f));
+        lib.AddFaceForTest(P(9), Near(a, 0.7f));
+        await lib.AssignFacesAsync();
+        Check("Gesichter: ähnliche werden selbst zugeordnet, niemand doppelt auf einem Foto", lib.Faces.Count(f => f.Person == anna) == 7 && P(9).Faces!.Count(f => f.Person == anna) == 1 && P(8).PersonText == "");
+        lib.NotPerson([P(9)], anna);
+        await lib.AssignFacesAsync();
+        Check("Gesichter: „Das ist nicht Anna“ wirkt dauerhaft", !P(9).Faces!.Any(f => f.State == FaceState.Automatic && f.Not?.Contains(anna.Id) == true) && P(9).Faces!.Any(f => f.Not?.Contains(anna.Id) == true));
+
+        m.PersonsHeader.IsChecked = true;
+        m.PersonList.SelectedIndex = 1;
+        Check($"Gesichter: Klick auf Person zeigt ihre Fotos ({m.ViewTitle.Text})", m.ViewTitle.Text == "Opa Karl" && m.Visible.Count == 4);
+        m.Search.Text = "anna karl";
+        Check("Gesichter: Suche nach zwei Personen auf einem Foto", await Until(() => m.Visible.Count == 3));
+        m.Search.Text = "";
+        await Until(() => m.Visible.Count == 4);
+
+        lib.IgnoreFaces(P(8).Faces!);
+        Check("Gesichter: Unwichtige werden nicht mehr gefragt", !(await lib.GroupFacesAsync()).Any(g => g.Any(f => f.Photo == P(8))));
+        karl = lib.RenamePerson(karl, "Karl");
+        win.Close();
+        lib.Dispose();
+        lib = new Library(data);
+        Check("Gesichter: Namen überstehen den Neustart", lib.Persons.Select(p => p.Name).SequenceEqual(["Anna", "Karl"]) && P(4).PersonText == "Anna, Karl" && P(8).Faces![0].State == FaceState.Ignored
+            && P(9).Faces!.Any(f => f.Not is { Count: 1 }) && P(4).Faces![0].Code.Length == 128 && FaceEngine.Alike(P(4).Faces![0].Code, P(3).Faces![0].Code) > 0.6);
+        var merged = lib.RenamePerson(lib.Persons[1], "anna");
+        Check("Gesichter: gleicher Name legt zusammen", lib.Persons.Count == 1 && lib.PhotosOf(merged).Count() >= 7);
+        await lib.ClearFacesAsync();
+        Check("Gesichter: alles löschbar", !lib.Faces.Any() && lib.Persons.Count == 0 && lib.Photos.Count == 12);
+        lib.Dispose();
+        lib = new Library(data);
+        Check("Gesichter: bleibt gelöscht", !lib.Faces.Any() && lib.Persons.Count == 0);
+
+        // Leistungsprobe: 100.000 Gesichter von 5.000 Personen
+        var centers = Enumerable.Range(0, 5000).Select(_ => Dir()).ToArray();
+        P(0).Faces = Enumerable.Range(0, 100_000).Select(i => new Face { Photo = new Photo(), Pixels = 100, Code = Near(centers[i % 5000], 0.5f) }).ToList();
+        var time = Stopwatch.StartNew();
+        groups = await lib.GroupFacesAsync();
+        Log.Add($"       100.000 Gesichter bündeln: {time.Elapsed.TotalSeconds:0.0} s, {groups.Count:N0} Gruppen");
+        Check("Gesichter: 100.000 Gesichter unter 20 s", time.Elapsed.TotalSeconds < 20 && groups.Count is >= 4900 and < 5600);
+        Check("Gesichter: Originale unverändert", before.All(x => Hash(x.Key) == x.Value));
+        lib.Dispose();
+
+        // Echte Gesichter liegen nicht im Programm; der Ordner wird von außen genannt.
+        if (Environment.GetEnvironmentVariable("FOTOSTUDIO_TESTFOTOS") is not { Length: > 0 } real || !Directory.Exists(real)) { Log.Add("       Ohne echte Gesichter geprüft (FOTOSTUDIO_TESTFOTOS nicht gesetzt)"); return; }
+        string people = Path.Combine(folder, "Echte");
+        Directory.CreateDirectory(people);
+        foreach (var f in Directory.GetFiles(real, "*.jpg"))
+        {
+            // Zu jedem Foto eine kleinere, hellere und gespiegelte Fassung: dieselben Leute müssen zusammenfinden.
+            File.Copy(f, Path.Combine(people, Path.GetFileName(f)));
+            var small = Images.Load(f, 1100);
+            var (px, stride) = Effects.Read(new TransformedBitmap(small, new ScaleTransform(-1, 1)));
+            for (int i = 0; i < px.Length; i++) if (i % 4 != 3) px[i] = (byte)Math.Min(255, px[i] * 1.15);
+            Images.SaveJpeg(Effects.Write(small.PixelWidth, small.PixelHeight, px, stride), Path.Combine(people, Path.GetFileNameWithoutExtension(f) + " Kopie.jpg"));
+        }
+        lib = new Library(Path.Combine(folder, "DatenEchte"));
+        win = new MainWindow(lib);
+        win.Show();
+        await lib.StartAsync();
+        await lib.AddRootAsync(people);
+        await Until(() => lib.Photos.All(p => p.Indexed));
+        time.Restart();
+        problem = await lib.FindFacesAsync();
+        Log.Add($"       {lib.Photos.Count} echte Fotos: {time.Elapsed.TotalSeconds:0.0} s, {lib.Faces.Count()} Gesichter, Speicher höchstens {Process.GetCurrentProcess().PeakWorkingSet64 >> 20} MB");
+        groups = await lib.GroupFacesAsync();
+        static string Stem(Face f) => f.Photo.Name.Replace(" Kopie", "");
+        int pairs = groups.Count(g => g.Count >= 2), mixed = groups.Count(g => g.Select(Stem).Distinct().Count() > 1);
+        int twice = groups.Sum(g => g.GroupBy(f => f.Photo).Sum(x => x.Count() - 1));
+        Log.Add($"       Gruppen {groups.Count}, davon mit beiden Fassungen {pairs}, über mehrere Fotos {mixed}, zwei Leute vermischt {twice}");
+        Check($"Gesichter: echte Personen wiedererkannt ({problem})", problem is null && lib.Faces.Count() > 60 && pairs > groups.Count * 0.7 && twice == 0);
+        w = new FacesWindow(lib);
+        w.Show();
+        await Until(() => w.Ready && w.Shown.All(f => f.Image is not null));
+        await Shot((FrameworkElement)w.Content, Path.Combine(folder, "gesichter-fragen.png"));
+        for (int i = 0; i < 4; i++) w.Save(new[] { "Anna", "Bernd", "Clara", "Dieter" }[i]);
+        w.Close();
+        await lib.AssignFacesAsync();
+        win.Manager.PersonsHeader.IsChecked = true;
+        win.Manager.PersonList.SelectedIndex = 0;
+        await Until(() => win.Manager.Big.Source is BitmapSource { PixelWidth: > 1000 } && win.Manager.PersonList.Items.Cast<PersonInfo>().All(p => p.Cover?.Image is not null));
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "gesichter-personen.png"));
+        // Nach dem Drehen wird neu gesucht; zurückgedreht sind die Namen wieder da, solange das Gesicht gefunden wird.
+        var turned = lib.PhotosOf(lib.Persons[0]).First();
+        File.SetLastWriteTimeUtc(turned.FullPath, DateTime.UtcNow);
+        await lib.ScanAsync(turned.Root);
+        await Until(() => lib.FacesPending(turned));
+        await lib.FindFacesAsync();
+        Check("Gesichter: Name bleibt, wenn die Datei neu gespeichert wird", turned.PersonText.Contains("Anna") && turned.Faces!.Any(f => f.State == FaceState.Confirmed));
+        var stopped = lib.FindFacesAsync();
+        lib.StopFaces();
+        Check("Gesichter: Anhalten", await stopped is null && !lib.FacesRunning);
+        win.Close();
+        lib.Dispose();
     }
 
     static async Task DuplicatePart(string folder)

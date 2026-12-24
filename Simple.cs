@@ -11,6 +11,8 @@ public class Settings
 {
     public bool Advanced { get; set; }
     public double Scale { get; set; } = 1.25;
+    /// <summary>Neue Fotos nach Gesichtern durchsuchen; erst nach dem ersten Start von Hand.</summary>
+    public bool Faces { get; set; }
 
     public static Settings Current { get; set; } = new();
     static string? _file;
