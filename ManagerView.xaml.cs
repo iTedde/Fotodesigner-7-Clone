@@ -1002,6 +1002,22 @@ public partial class ManagerView : UserControl
         Status.Text = $"Panorama gespeichert: {System.IO.Path.GetFileName(file)}";
     }
 
+    async void OpenCollage(object s, RoutedEventArgs e)
+    {
+        var chosen = Selected().Where(p => !p.IsVideo && p.Root.Online).ToHashSet();
+        if (chosen.Count is < 2 or > Collage.MaxPhotos)
+        {
+            MessageBox.Show(Win, $"Bitte 2 bis {Collage.MaxPhotos} Fotos auswählen.\n\nHalte dazu die Strg-Taste gedrückt und klicke die Fotos nacheinander an.", "Collage erstellen", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var w = new CollageWindow(Visible.Where(chosen.Contains).ToList()) { Owner = Win };
+        w.ShowDialog();
+        if (w.Result is not { } file) return;
+        if (_lib.RootOf(System.IO.Path.GetDirectoryName(file)!) is { } root) await _lib.ScanAsync(root);
+        ShowPhoto(file);
+        Status.Text = $"Collage gespeichert: {System.IO.Path.GetFileName(file)}";
+    }
+
     void Print(object s, RoutedEventArgs e)
     {
         var sel = Selected().Where(p => !p.IsVideo && p.Root.Online).ToList();
@@ -1064,7 +1080,7 @@ public partial class ManagerView : UserControl
         if (nameless.Count > 0) Add("Wer ist das?", async (_, _) => await AskNames(nameless));
         menu.Items.Add(new Separator());
         Add("Stapelverarbeitung…", OpenBatch);
-        if (sel.Count(p => !p.IsVideo) > 1) Add("Panorama erstellen…", OpenPanorama);
+        if (sel.Count(p => !p.IsVideo) > 1) { Add("Panorama erstellen…", OpenPanorama); Add("Collage erstellen…", OpenCollage); }
         Add("Exportieren…", Export);
         Add("Drucken…", Print);
         Add("Löschen", Delete);

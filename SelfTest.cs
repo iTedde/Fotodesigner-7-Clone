@@ -63,6 +63,7 @@ static class SelfTest
             if (part is "" or "panorama") await PanoramaPart(folder);
             if (part is "" or "gesichter") await FacesPart(folder);
             if (part is "" or "raw") await RawPart(folder);
+            if (part is "" or "collage") await CollagePart(folder);
             Log.Add($"       Dauer {t.Elapsed.TotalSeconds:0} s");
         }
         catch (Exception ex) { _failed++; Log.Add("FEHLER " + ex); }
@@ -788,6 +789,103 @@ static class SelfTest
     }
 
     /// <summary>Fotografiert eine gemalte Rundum-Szene mit bekannter Kamera; das Panorama muss dieselbe Szene wieder ergeben.</summary>
+    static async Task CollagePart(string folder)
+    {
+        // Anordnung: viele Mischungen, immer alles auf der Seite, nichts überdeckt oder verzerrt
+        var rnd = new Random(3);
+        double[] shapes = [1.5, 4 / 3.0, 16 / 9.0, 2 / 3.0, 0.75, 1, 4, 0.3];
+        bool inside = true, apart = true, whole = true, complete = true, stable = true;
+        double worst = 1;
+        foreach (var style in Enum.GetValues<CollageStyle>())
+            foreach (double page in new[] { 1.5, 1 / 1.5, 1 })
+                foreach (double gap in new[] { 0.0, 35, 100 })
+                    for (int n = 2; n <= Collage.MaxPhotos; n++)
+                    {
+                        var a = Enumerable.Range(0, n).Select(_ => shapes[rnd.Next(n % 2 == 0 ? 5 : shapes.Length)]).ToList();
+                        var c = new Collage(style, page, Colors.White, gap, n % 3 == 0 ? "Titel" : "", n);
+                        var size = c.Page(1500);
+                        var cells = c.Arrange(a, size);
+                        complete &= cells.Select(x => x.Photo).Order().SequenceEqual(Enumerable.Range(0, n)) && cells.All(x => x.Area.Width > 5 && x.Area.Height > 5);
+                        var bounds = new Rect(-0.01, -0.01, size.Width + 0.02, size.Height + 0.02);
+                        inside &= cells.All(x => bounds.Contains(new RotateTransform(x.Angle, x.Area.X + x.Area.Width / 2, x.Area.Y + x.Area.Height / 2).TransformBounds(x.Area)));
+                        if (style != CollageStyle.Loose) apart &= cells.All(x => cells.All(y => y == x || !Cross(x.Area, y.Area)));
+                        if (style == CollageStyle.Whole)
+                        {
+                            whole &= cells.All(x => Math.Abs(x.Area.Width / x.Area.Height / a[x.Photo] - 1) < 1e-6);
+                            if (n % 2 == 0 && gap == 0 && n > 5) worst = Math.Min(worst, cells.Sum(x => x.Area.Width * x.Area.Height) / (size.Width * size.Height));
+                        }
+                        stable &= cells.SequenceEqual(c.Arrange(a, size));
+                    }
+        static bool Cross(Rect a, Rect b) { a.Intersect(b); return !a.IsEmpty && a.Width > 0.01 && a.Height > 0.01; }
+        Check("Collage: jedes Foto hat genau einen Platz", complete);
+        Check("Collage: nichts ragt über die Seite", inside);
+        Check("Collage: nichts überdeckt sich", apart);
+        Check($"Collage: „Ganze Fotos“ schneidet nichts ab (Seite mindestens zu {worst:P0} gefüllt)", whole && worst > 0.6);
+        Check("Collage: gleiche Einstellungen, gleiches Ergebnis", stable);
+
+        // Fenster mit echten Dateien: quer, hoch, Drehung in der Datei, eine kaputte
+        string pics = Path.Combine(folder, "Collage");
+        for (int i = 0; i < 6; i++) Demo.WriteJpeg(Path.Combine(pics, $"C_{i}.jpg"), i, new DateTime(2025, 6, 1 + i), orientation: (ushort)(i == 4 ? 6 : 1), w: i == 1 ? 600 : 3000, h: i == 1 ? 900 : 2000);
+        File.WriteAllText(Path.Combine(pics, "C_kaputt.jpg"), "kein Bild");
+        var before = Directory.GetFiles(pics).ToDictionary(f => f, Hash);
+        var home = new Root { Path = pics, Online = true };
+        var photos = before.Keys.Order().Select(f => Photo.FromFile(home, new FileInfo(f))).ToList();
+        var win = new CollageWindow(photos);
+        win.Show();
+        T Find<T>(string name) where T : FrameworkElement => All(win).OfType<T>().First(e => System.Windows.Automation.AutomationProperties.GetName(e) == name || (e as System.Windows.Controls.ContentControl)?.Content as string == name);
+        static IEnumerable<DependencyObject> All(DependencyObject o) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(o)).Select(i => VisualTreeHelper.GetChild(o, i)).SelectMany(c => All(c).Prepend(c));
+        Check("Collage: Vorschau erscheint, kaputte Datei wird genannt", await Until(() => win.Ready) && win.Info.Contains("C_kaputt.jpg") && win.Order.Count == 6);
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "collage-0.png"));
+        var style2 = Find<System.Windows.Controls.ListBox>("Anordnung");
+        Find<System.Windows.Controls.TextBox>("Überschrift").Text = "Sommer am See";
+        for (int i = 1; i < 4; i++)
+        {
+            style2.SelectedIndex = i;
+            if (i == 3) Find<System.Windows.Controls.ComboBox>("Hintergrund").SelectedIndex = 3;
+            await Task.Delay(100);
+            await Until(() => win.Ready);
+            await Shot((FrameworkElement)win.Content, Path.Combine(folder, $"collage-{i}.png"));
+        }
+        style2.SelectedIndex = 1;
+        await Task.Delay(100);
+        await Until(() => win.Ready);
+        var old = win.Order;
+        win.Pick(new(0.1, 0.3));
+        Check("Collage: angeklicktes Foto wartet auf das zweite", win.Info.Contains("tauschen soll") && win.Order.SequenceEqual(old));
+        win.Pick(new(0.9, 0.9));
+        Check("Collage: zwei Klicks tauschen genau zwei Fotos", win.Order[0] == old[5] && win.Order[5] == old[0] && win.Order.Skip(1).Take(4).SequenceEqual(old.Skip(1).Take(4)));
+        win.Mix();
+        Check("Collage: Mischen behält alle Fotos", !win.Order.SequenceEqual(old) && win.Order.ToHashSet().SetEquals(old));
+        var time = Stopwatch.StartNew();
+        var preview = win.Current.Render(1000, win.Order.Select(p => Images.ReadInfo(p.FullPath)).Select(i => (double)i.Width / i.Height).ToList(), (i, px) => Images.Load(win.Order[i].FullPath, px, 0));
+        await win.SaveAsync();
+        var info = win.Result is { } r ? Images.ReadInfo(r) : null;
+        Log.Add($"       Collage aus 6 Fotos: {time.Elapsed.TotalSeconds:0.0} s, {info?.Width}x{info?.Height}");
+        Check("Collage: gespeichert neben den Fotos, in Druckqualität", win.Result == Path.Combine(pics, "Collage.jpg") && info is { Width: 5000, Height: 3333 } && !win.IsVisible);
+        var (p1, _) = Effects.Read(preview);
+        var saved = Images.Load(win.Result!, 1000);
+        var (p2, _) = Effects.Read(saved);
+        SavePng(preview, Path.Combine(folder, "collage-vorschau.png"));
+        SavePng(saved, Path.Combine(folder, "collage-datei.png"));
+        double differ = Enumerable.Range(0, Math.Min(p1.Length, p2.Length)).Average(i => Math.Abs(p1[i] - p2[i]));
+        Check($"Collage: Datei sieht aus wie die Vorschau (Abweichung {differ:0.0}, {preview.PixelWidth}x{preview.PixelHeight} und {saved.PixelWidth}x{saved.PixelHeight})", Math.Abs(preview.PixelHeight - saved.PixelHeight) <= 1 && differ < 3);
+        Check("Collage: Originale unverändert", before.All(b => Hash(b.Key) == b.Value));
+
+        var again = new CollageWindow(photos);
+        again.Show();
+        await Until(() => again.Ready);
+        await again.SaveAsync();
+        Check("Collage: zweite Collage überschreibt die erste nicht", again.Result is not null && again.Result != win.Result && File.Exists(win.Result));
+        var quit = new CollageWindow(photos);
+        quit.Show();
+        quit.Close();
+        Check("Collage: Schließen beim Laden", await Until(() => !quit.IsVisible));
+        var bad = new CollageWindow([photos[0], photos[^1]]);
+        bad.Show();
+        Check("Collage: ein lesbares Foto reicht nicht", await Until(() => bad.Failed) && bad.Info.Contains("mindestens 2"));
+        bad.Close();
+    }
+
     static async Task PanoramaPart(string folder)
     {
         string pics = Path.Combine(folder, "Rundblick");

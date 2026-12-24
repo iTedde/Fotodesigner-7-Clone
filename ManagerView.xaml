@@ -89,6 +89,7 @@
           <MenuItem Header="Im Editor öffnen" InputGestureText="Eingabe" Click="OpenInEditor"/>
           <MenuItem Header="Stapelverarbeitung…" Click="OpenBatch"/>
           <MenuItem Header="Panorama erstellen…" Click="OpenPanorama"/>
+          <MenuItem Header="Collage erstellen…" Click="OpenCollage"/>
           <MenuItem Header="Ins Album" InputGestureText="S" Click="ToAlbum"/>
           <MenuItem Header="Löschen" InputGestureText="Entf" Click="Delete"/>
         </MenuItem>
