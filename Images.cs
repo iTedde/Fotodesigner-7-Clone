@@ -18,7 +18,7 @@ public static class Images
         { ".mp4", ".mov", ".m4v", ".avi", ".wmv", ".mkv", ".mts", ".m2ts", ".mpg", ".mpeg", ".3gp" };
 
     public static bool IsVideo(string name) => Video.Contains(Path.GetExtension(name));
-    public static bool IsMedia(string name) => Photo.Contains(Path.GetExtension(name)) || IsVideo(name);
+    public static bool IsMedia(string name) => Photo.Contains(Path.GetExtension(name)) || Raw.IsRaw(name) || IsVideo(name);
 
     /// <summary>Nur in der Cloud liegende Dateien (OneDrive) würden beim Lesen heruntergeladen.</summary>
     public static bool IsCloudOnly(string path) => ((int)File.GetAttributes(path) & 0x400000) != 0;
@@ -33,8 +33,33 @@ public static class Images
         return ReadInfo(s, path);
     }
 
+    /// <summary>null: keine RAW-Datei oder eine ohne fertiges Bild; dann bleibt der Versuch mit den Bildformaten von Windows.</summary>
+    static Raw? RawOf(Stream s, string path)
+    {
+        if (!Raw.IsRaw(path)) return null;
+        try { return new Raw(s); }
+        catch (NotSupportedException) { s.Position = 0; return null; }
+    }
+
+    /// <summary>Ist das enthaltene Bild klein, kann Windows die RAW-Daten oft selbst entwickeln: Größe dieser Fassung oder null.</summary>
+    static (int W, int H)? Developed(Stream s, Raw r)
+    {
+        int have = Math.Max(r.Width, r.Height);
+        if (have >= 2500) return null;
+        s.Position = 0;
+        var size = Try<object>(() => { var f = BitmapDecoder.Create(s, BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None).Frames[0]; return (f.PixelWidth, f.PixelHeight); });
+        return size is (int w, int h) && Math.Max(w, h) > have * 1.3 ? (w, h) : null;
+    }
+
+    static ImageInfo InfoOf(Raw r, (int W, int H)? size)
+    {
+        var (w, h) = size ?? (r.Width, r.Height);
+        return r.Orientation >= 5 ? new(h, w, r.Taken, r.Camera, r.Orientation) : new(w, h, r.Taken, r.Camera, r.Orientation);
+    }
+
     public static ImageInfo ReadInfo(Stream s, string path)
     {
+        if (RawOf(s, path) is { } raw) return InfoOf(raw, Developed(s, raw));
         var frame = BitmapDecoder.Create(s, BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None).Frames[0];
         int w = frame.PixelWidth, h = frame.PixelHeight, o = 1;
         DateTime? taken = null;
@@ -62,20 +87,34 @@ public static class Images
 
     public static BitmapSource Load(Stream s, string path, int maxPx, int rotation, out ImageInfo info)
     {
+        if (RawOf(s, path) is { } raw)
+        {
+            var size = Developed(s, raw);
+            info = InfoOf(raw, size);
+            // Entwickeln dauert mehrere Sekunden; zum Ansehen genügt das enthaltene Bild.
+            if (size is { } big && (maxPx == 0 || maxPx > Math.Max(raw.Width, raw.Height) * 1.6))
+                try { s.Position = 0; return Decode(s, big.W, big.H, maxPx, info.Orientation, rotation); }
+                catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or OverflowException or COMException) { }
+            return Decode(raw.Open(maxPx), raw.Width, raw.Height, maxPx, info.Orientation, rotation);
+        }
         info = ReadInfo(s, path);
         s.Position = 0;
+        bool swapped = info.Orientation >= 5;
+        return Decode(s, swapped ? info.Height : info.Width, swapped ? info.Width : info.Height, maxPx, info.Orientation, rotation);
+    }
+
+    static BitmapSource Decode(Stream s, int rawW, int rawH, int maxPx, int orientation, int rotation)
+    {
         var b = new BitmapImage();
         b.BeginInit();
         b.CacheOption = BitmapCacheOption.OnLoad;
         b.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
         b.StreamSource = s;
-        bool swapped = info.Orientation >= 5;
-        int rawW = swapped ? info.Height : info.Width, rawH = swapped ? info.Width : info.Height;
         if (maxPx > 0 && Math.Max(rawW, rawH) > maxPx)
             if (rawW >= rawH) b.DecodePixelWidth = maxPx; else b.DecodePixelHeight = maxPx;
         b.EndInit();
         b.Freeze();
-        return Rotate(Orient(b, info.Orientation), rotation);
+        return Rotate(Orient(b, orientation), rotation);
     }
 
     static BitmapSource Orient(BitmapSource b, int o) => o switch
@@ -104,17 +143,24 @@ public static class Images
     public static string Details(string path)
     {
         using var s = Open(path);
-        var frame = BitmapDecoder.Create(s, BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None).Frames[0];
-        if (Try(() => frame.Metadata as BitmapMetadata) is not { } m) return "";
+        var raw = RawOf(s, path);
+        var frame = raw is null ? BitmapDecoder.Create(s, BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None).Frames[0] : null;
+        var m = Try(() => frame?.Metadata as BitmapMetadata);
+        if (m is null && raw is null) return "";
         var lines = new List<string>();
         void Add(string label, string query, Func<double, string> format)
         {
-            if (Try(() => m.GetQuery(query)) is { } v && Try<object>(() => Convert.ToDouble(v)) is double d && d > 0) lines.Add($"{label}: {format(d)}");
+            object? v = raw is null ? Try(() => m!.GetQuery(query)) : query switch
+            {
+                "System.Photo.FNumber" => raw.FNumber, "System.Photo.ExposureTime" => raw.Exposure, "System.Photo.ISOSpeed" => raw.Iso, _ => raw.Focal,
+            };
+            if (v is not null && Try<object>(() => Convert.ToDouble(v)) is double d && d > 0) lines.Add($"{label}: {format(d)}");
         }
         Add("Blende", "System.Photo.FNumber", d => $"f/{d:0.#}");
         Add("Belichtung", "System.Photo.ExposureTime", d => d < 0.5 ? $"1/{1 / d:0} s" : $"{d:0.#} s");
         Add("ISO", "System.Photo.ISOSpeed", d => $"{d:0}");
         Add("Brennweite", "System.Photo.FocalLength", d => $"{d:0.#} mm");
+        if (raw is not null) lines.Add("RAW-Foto");
         return string.Join("\n", lines);
     }
 

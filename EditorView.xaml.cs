@@ -1042,13 +1042,13 @@ public partial class EditorView : UserControl
 
     // ---- Öffnen, Speichern, Drucken ----
 
-    const string ImageFilter = "Bilder|*.jpg;*.jpeg;*.png;*.heic;*.heif;*.webp;*.bmp;*.tif;*.tiff;*.gif";
+    static readonly string ImageFilter = "Bilder|*.jpg;*.jpeg;*.png;*.heic;*.heif;*.webp;*.bmp;*.tif;*.tiff;*.gif;" + Raw.Pattern;
     string SourceFolder => Path.GetDirectoryName(_source) is { } d && Directory.Exists(d) ? d : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
 
     async void OpenFile(object s, RoutedEventArgs e)
     {
         var d = new OpenFileDialog { Title = "Foto oder Projekt öffnen", InitialDirectory = SourceFolder,
-            Filter = "Fotos und Projekte|*.jpg;*.jpeg;*.png;*.heic;*.heif;*.webp;*.bmp;*.tif;*.tiff;*.gif;*.fotoprojekt|Foto-Studio-Projekte|*.fotoprojekt|" + ImageFilter };
+            Filter = "Fotos und Projekte|*.jpg;*.jpeg;*.png;*.heic;*.heif;*.webp;*.bmp;*.tif;*.tiff;*.gif;*.fotoprojekt;" + Raw.Pattern + "|Foto-Studio-Projekte|*.fotoprojekt|" + ImageFilter };
         if (d.ShowDialog(Win) != true || !await AskLeave()) return;
         if (d.FileName.EndsWith(".fotoprojekt", StringComparison.OrdinalIgnoreCase)) await OpenProject(d.FileName);
         else PhotoPicked?.Invoke(Photo.FromFile(new Root { Path = Path.GetDirectoryName(d.FileName)!, Online = true }, new FileInfo(d.FileName)));

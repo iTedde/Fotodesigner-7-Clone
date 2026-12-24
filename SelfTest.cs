@@ -62,6 +62,7 @@ static class SelfTest
             if (part is "" or "doppelt") await DuplicatePart(folder);
             if (part is "" or "panorama") await PanoramaPart(folder);
             if (part is "" or "gesichter") await FacesPart(folder);
+            if (part is "" or "raw") await RawPart(folder);
             Log.Add($"       Dauer {t.Elapsed.TotalSeconds:0} s");
         }
         catch (Exception ex) { _failed++; Log.Add("FEHLER " + ex); }
@@ -854,6 +855,120 @@ static class SelfTest
         quit.Show();
         quit.Close();
         Check("Panorama: Schließen während der Berechnung", await Until(() => !quit.IsVisible) && Directory.GetFiles(pics).Length == before.Count + 2);
+    }
+
+    /// <summary>Baut eine kleine RAW-Datei wie Nikon oder Canon: Verzeichnis, Aufnahmedaten, kleines und großes JPG.</summary>
+    static byte[] FakeRaw(byte[] big, byte[] small, bool hidden, bool motorola)
+    {
+        var o = new MemoryStream();
+        void N(uint v, int size) { for (int k = 0; k < size; k++) o.WriteByte((byte)(v >> 8 * (motorola ? size - 1 - k : k))); }
+        void E(int tag, int type, uint count, uint value) { N((uint)tag, 2); N((uint)type, 2); N(count, 4); if (type == 3) { N(value, 2); N(0, 2); } else N(value, 4); }
+        const uint Model = 200, Date = 220, Ex = 240, Sub = 300, Third = 400, Small = 500;
+        uint large = Small + (uint)small.Length + 7;
+        o.Write(motorola ? "MM"u8 : "II"u8); N(42, 2); N(8, 4);
+        N(6, 2); E(0x110, 2, 9, Model); E(0x112, 3, 1, 6); E(0x201, 4, 1, Small); E(0x202, 4, 1, (uint)small.Length); E(0x14A, 4, 1, Sub); E(0x8769, 4, 1, Ex); N(8, 4); // Verweis im Kreis
+        o.SetLength(Model); o.Position = Model; o.Write("Testraw\0\0"u8);
+        o.SetLength(Date); o.Position = Date; o.Write("2023:04:05 06:07:08\0"u8);
+        o.Position = Ex; N(3, 2); E(0x9003, 2, 20, Date); E(0x8827, 3, 1, 400); E(0x829D, 5, 1, Third); N(0, 4);
+        o.SetLength(Sub); o.Position = Sub; N(hidden ? 1u : 2u, 2); if (!hidden) E(0x201, 4, 1, large); E(0x202, 4, 1, (uint)big.Length); N(0, 4);
+        o.SetLength(Third); o.Position = Third; N(28, 4); N(10, 4);
+        o.SetLength(Small); o.Position = Small; o.Write(small); o.Write(new byte[7]); o.Write(big); o.Write(new byte[5000]);
+        return o.ToArray();
+    }
+
+    static async Task RawPart(string folder)
+    {
+        string pics = Path.Combine(folder, "RawFotos"), output = Path.Combine(folder, "RawAusgabe");
+        Directory.CreateDirectory(pics);
+        byte[] Jpg(int seed, int w, int h) { var f = Path.Combine(folder, $"t{seed}_{w}.jpg"); Demo.WriteJpeg(f, seed, DateTime.Now, w: w, h: h); return File.ReadAllBytes(f); }
+        byte[] big = Jpg(3, 3000, 2000), small = Jpg(3, 480, 320), bars = Jpg(3, 640, 480);
+        File.WriteAllBytes(Path.Combine(pics, "A.nef"), FakeRaw(big, small, false, true));
+        File.WriteAllBytes(Path.Combine(pics, "B.CR2"), FakeRaw(big, small, true, false));
+        File.WriteAllBytes(Path.Combine(pics, "C.arw"), FakeRaw(big, bars, false, false));
+        File.WriteAllBytes(Path.Combine(pics, "A.jpg"), big);
+        var rnd = new Random(1);
+        var noise = new byte[300_000];
+        rnd.NextBytes(noise);
+        File.WriteAllBytes(Path.Combine(pics, "Rauschen.dng"), noise);
+        File.WriteAllBytes(Path.Combine(pics, "Leer.raf"), []);
+        File.WriteAllBytes(Path.Combine(pics, "Halb.nef"), File.ReadAllBytes(Path.Combine(pics, "A.nef"))[..700]);
+        // Zufällig beschädigte Dateien dürfen höchstens als unlesbar gelten.
+        int odd = 0;
+        var good = FakeRaw(big, small, false, false);
+        for (int i = 0; i < 150; i++)
+        {
+            var b = (byte[])good.Clone();
+            for (int k = 0; k < 12; k++) b[rnd.Next(i % 2 == 0 ? 500 : 1200)] = (byte)rnd.Next(256);
+            try { new Raw(new MemoryStream(b)).Open(300); }
+            catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or OverflowException) { }
+            catch (Exception) { odd++; }
+        }
+        Check("RAW: beschädigte Dateien stören nicht", odd == 0);
+        var before = Directory.GetFiles(pics).ToDictionary(f => f, Hash);
+
+        var lib = new Library(Path.Combine(folder, "DatenRaw"));
+        var win = new MainWindow(lib);
+        win.Show();
+        await lib.StartAsync();
+        await lib.AddRootAsync(pics);
+        Check("RAW: Einlesen wird fertig", await Until(() => lib.Photos.Count == 7 && lib.Photos.All(p => p.Indexed)));
+        Photo P(string name) => lib.Photos.Single(p => p.Name == name);
+        foreach (var name in new[] { "A.nef", "B.CR2", "C.arw" })
+        {
+            var p = P(name);
+            var full = Images.Load(p.FullPath, 0);
+            Check($"RAW: {name} groß, richtig herum, mit Datum und Kamera ({p.Dimensions}, {p.Date}, {p.Camera})", p is { Width: 2000, Height: 3000, Camera: "Testraw" } && p.Date == new DateTime(2023, 4, 5, 6, 7, 8) && full is { PixelWidth: 2000, PixelHeight: 3000 });
+        }
+        var thumb = Images.Load(P("C.arw").FullPath, 320);
+        Check("RAW: Vorschau ohne falsches Seitenverhältnis", thumb.PixelHeight == 320 && Math.Abs(thumb.PixelWidth - 213) <= 1);
+        var details = Images.Details(P("A.nef").FullPath);
+        Check($"RAW: Aufnahmedetails ({details.Replace("\n", ", ")})", details.Contains("f/2") && details.Contains("ISO: 400") && details.Contains("RAW"));
+        win.Manager.PhotosHeader.IsChecked = true;
+        win.Manager.Refresh();
+        win.Manager.Strip.SelectedItem = P("A.nef");
+        Check("RAW: großes Bild in der Übersicht", await Until(() => win.Manager.Big.Source is BitmapSource { PixelHeight: 1920 }));
+
+        var (done, errors) = await Task.Run(() => Batch.Run(Batch.Plan([P("A.nef"), P("B.CR2")], new() { Format = BatchFormat.Jpeg, Pattern = "[Name]", Folder = output }), new() { Format = BatchFormat.Jpeg, Pattern = "[Name]", Folder = output }, null, default));
+        Check($"RAW: Stapel wandelt in JPG um ({string.Join(";", errors)})", errors.Count == 0 && File.Exists(Path.Combine(output, "A.jpg")) && Images.ReadInfo(Path.Combine(output, "B.jpg")) is { Width: 2000, Height: 3000 } i2 && i2.Taken == new DateTime(2023, 4, 5, 6, 7, 8));
+        var twins = Duplicates.Find(lib.Photos, true, _ => 0, null, default);
+        Check("RAW: Paar aus RAW und JPG gilt nicht als doppelt", twins.Exact.Count == 0 && twins.Similar.Count == 0);
+        Check("RAW: Originale unverändert", before.All(x => Hash(x.Key) == x.Value));
+        win.Close();
+        lib.Dispose();
+
+        if (Environment.GetEnvironmentVariable("FOTOSTUDIO_TESTRAW") is not { Length: > 0 } real || !Directory.Exists(real)) { Log.Add("       Ohne echte RAW-Dateien geprüft (FOTOSTUDIO_TESTRAW nicht gesetzt)"); return; }
+        var sheet = new DrawingVisual();
+        using var dc = sheet.RenderOpen();
+        // Manche Kameras legen nur ein Miniaturbild ab, und Windows kennt das Format nicht.
+        string[] tiny1 = ["Leica M", "OnePlus", "Plustek"];
+        var rows = Directory.GetFiles(real).Where(Raw.IsRaw).Order().AsParallel().AsOrdered().WithDegreeOfParallelism(4).Select(f =>
+        {
+            try
+            {
+                var t = Stopwatch.StartNew();
+                var info = Images.ReadInfo(f);
+                var tiny = Images.Load(f, 320);
+                double quick = t.Elapsed.TotalMilliseconds;
+                t.Restart();
+                var full = Images.Load(f, 0);
+                string text = $"       {Path.GetFileName(f)}: {info.Width}x{info.Height}, geladen {full.PixelWidth}x{full.PixelHeight}, {info.Taken}, {info.Camera}, Lage {info.Orientation}, {Images.Details(f).Replace("\n", ", ")}, Vorschau {quick:0} ms, voll {t.Elapsed.TotalMilliseconds:0} ms";
+                bool fits = Math.Abs(full.PixelWidth - info.Width) <= 2 && Math.Abs(full.PixelHeight - info.Height) <= 2;
+                return (Text: text, Image: tiny, Ok: fits && (Math.Max(info.Width, info.Height) >= 900 || tiny1.Any(Path.GetFileName(f).StartsWith)), File: Path.GetFileName(f));
+            }
+            catch (Exception e) { return (Text: $"       {Path.GetFileName(f)}: {e.GetType().Name} {e.Message}", Image: (BitmapSource?)null, Ok: false, File: Path.GetFileName(f)); }
+        }).ToList();
+        int n = 0;
+        foreach (var (text, tiny, ok, file) in rows)
+        {
+            Log.Add(text);
+            Check($"RAW: {file} lesbar", ok);
+            if (tiny is not null) dc.DrawImage(tiny, new(n % 5 * 330, n / 5 * 330, tiny.PixelWidth, tiny.PixelHeight));
+            n++;
+        }
+        dc.Close();
+        var rtb = new RenderTargetBitmap(1650, 330 * ((n + 4) / 5), 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(sheet);
+        SavePng(rtb, Path.Combine(folder, "raw.png"));
     }
 
     static async Task FacesPart(string folder)

@@ -62,9 +62,10 @@ public static partial class Duplicates
         var same = exact.OrderByDescending(g => g[0].Size * (g.Count - 1)).ToList();
         if (!similar) return new(same, [], unread);
 
+        // RAW bleibt außen vor: Viele Kameras speichern jedes Foto als RAW und als JPG, das sind keine überflüssigen Kopien.
         // Von gleichen Dateien nimmt nur eine am Ähnlichkeitsvergleich teil.
         var extra = same.SelectMany(g => g.Skip(1)).Concat(aliases).ToHashSet();
-        var rest = photos.Where(p => !p.IsVideo && !extra.Contains(p)).OrderByDescending(p => (long)p.Width * p.Height).ThenBy(p => p.Date).ToList();
+        var rest = photos.Where(p => !p.IsVideo && !Raw.IsRaw(p.Name) && !extra.Contains(p)).OrderByDescending(p => (long)p.Width * p.Height).ThenBy(p => p.Date).ToList();
         var sigs = new Signature?[rest.Count];
         int read = 0;
         Parallel.For(0, rest.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 2), CancellationToken = ct }, i =>

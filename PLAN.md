@@ -8,7 +8,7 @@ Nur für den privaten Gebrauch, mit eigenem Namen, eigenen Symbolen und eigenem 
 - C# mit WPF (.NET 10), deutsch, als Ordner mit EXE ohne Installation nutzbar
 - Klassischer Aufbau hat Vorrang vor moderner Optik; „Verwalten“ dunkelgrau, „Bearbeiten“ hellgrau
 - Alles lokal: kein Konto, kein Upload
-- Bis 100.000 Fotos (JPG, PNG, HEIC); RAW später
+- Bis 100.000 Fotos (JPG, PNG, HEIC); bei RAW wird das enthaltene, von der Kamera entwickelte JPG benutzt; ist es klein, entwickelt Windows zum Bearbeiten
 - Originale werden nie verändert, Bearbeitungen als neue Datei daneben; Löschen nur in den Papierkorb
 - Sterne, Kategorien und Alben in einer Datenbank, mit automatischer Sicherung und Export
 - Fotos auf abgezogenen Platten bleiben als „nicht verbunden“ sichtbar
@@ -39,4 +39,4 @@ Auswahl mit selektiver Korrektur, Text, einfache Ebenen, etwa zehn Effekte, Rüc
 
 Daten (Datenbank, Vorschaubilder, Sicherungen, fehler.log): `%LOCALAPPDATA%\FotoStudio`
 
-Selbsttest: `FotoStudio.exe --selbsttest <neuer Ordner> [alltag|editor|gross|doppelt|stapel|einfach|panorama|gesichter]` (Ergebnis in `ergebnis.txt`, dazu Bildschirmfotos)
+Selbsttest: `FotoStudio.exe --selbsttest <neuer Ordner> [alltag|editor|gross|doppelt|stapel|einfach|panorama|gesichter|raw]` (Ergebnis in `ergebnis.txt`, dazu Bildschirmfotos)
