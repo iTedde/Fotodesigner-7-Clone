@@ -881,6 +881,22 @@ public partial class ManagerView : UserControl
         if (w.Results.Count > 0) Status.Text = $"Stapelverarbeitung: {w.Results.Count:N0} neue Dateien";
     }
 
+    async void OpenPanorama(object s, RoutedEventArgs e)
+    {
+        var chosen = Selected().Where(p => !p.IsVideo && p.Root.Online).ToHashSet();
+        if (chosen.Count is < 2 or > Panorama.MaxPhotos)
+        {
+            MessageBox.Show(Win, $"Bitte 2 bis {Panorama.MaxPhotos} Fotos auswählen, die sich überlappen.\n\nHalte dazu die Strg-Taste gedrückt und klicke die Fotos nacheinander an.", "Panorama erstellen", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var w = new PanoramaWindow(Visible.Where(chosen.Contains).ToList()) { Owner = Win };
+        w.ShowDialog();
+        if (w.Result is not { } file) return;
+        if (_lib.RootOf(System.IO.Path.GetDirectoryName(file)!) is { } root) await _lib.ScanAsync(root);
+        ShowPhoto(file);
+        Status.Text = $"Panorama gespeichert: {System.IO.Path.GetFileName(file)}";
+    }
+
     void Print(object s, RoutedEventArgs e)
     {
         var sel = Selected().Where(p => !p.IsVideo && p.Root.Online).ToList();
@@ -940,6 +956,7 @@ public partial class ManagerView : UserControl
         Add("Ins Album", ToAlbum);
         menu.Items.Add(new Separator());
         Add("Stapelverarbeitung…", OpenBatch);
+        if (sel.Count(p => !p.IsVideo) > 1) Add("Panorama erstellen…", OpenPanorama);
         Add("Exportieren…", Export);
         Add("Drucken…", Print);
         Add("Löschen", Delete);

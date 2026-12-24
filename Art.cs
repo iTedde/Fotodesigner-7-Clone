@@ -66,7 +66,7 @@ public static class Art
     }
 
     /// <summary>Mittelwert im Quadrat mit Radius r; die Rechenzeit hängt nicht von r ab.</summary>
-    static float[] Mean(float[] s, int w, int h, int r)
+    internal static float[] Mean(float[] s, int w, int h, int r)
     {
         var t = new float[s.Length];
         float n = 1f / (2 * r + 1);

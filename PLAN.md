@@ -26,7 +26,7 @@ Filmstreifen/Miniaturen/Liste, Sterne, Suche, Vollbild-Diashow, Kameraimport, Op
 **Bearbeiten:** Zuschneiden, Drehen, Helligkeit, Farbe, Schärfe, 1 Klick, rote Augen, Klonpinsel,
 Auswahl mit selektiver Korrektur, Text, einfache Ebenen, etwa zehn Effekte, Rückgängig
 
-**Version 2:** Duplikatsuche (fertig), Stapelverarbeitung (fertig), Gesichtserkennung, Panorama, Kunstfilter (fertig), Objektentfernung (fertig)
+**Version 2:** Duplikatsuche (fertig), Stapelverarbeitung (fertig), Gesichtserkennung, Panorama (fertig), Kunstfilter (fertig), Objektentfernung (fertig)
 
 **Entfällt:** Brennen, Online-Album, Fotobestellung, Photoshop-Plug-ins
 
@@ -38,4 +38,4 @@ Auswahl mit selektiver Korrektur, Text, einfache Ebenen, etwa zehn Effekte, Rüc
 
 Daten (Datenbank, Vorschaubilder, Sicherungen, fehler.log): `%LOCALAPPDATA%\FotoStudio`
 
-Selbsttest: `FotoStudio.exe --selbsttest <neuer Ordner> [alltag|editor|gross|doppelt|stapel|einfach]` (Ergebnis in `ergebnis.txt`, dazu Bildschirmfotos)
+Selbsttest: `FotoStudio.exe --selbsttest <neuer Ordner> [alltag|editor|gross|doppelt|stapel|einfach|panorama]` (Ergebnis in `ergebnis.txt`, dazu Bildschirmfotos)

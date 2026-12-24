@@ -60,6 +60,7 @@ static class SelfTest
             if (part is "" or "gross") await Large(folder);
             if (part is "" or "stapel") await BatchPart(folder);
             if (part is "" or "doppelt") await DuplicatePart(folder);
+            if (part is "" or "panorama") await PanoramaPart(folder);
             Log.Add($"       Dauer {t.Elapsed.TotalSeconds:0} s");
         }
         catch (Exception ex) { _failed++; Log.Add("FEHLER " + ex); }
@@ -740,6 +741,118 @@ static class SelfTest
         double full = await Time(new() { Auto = true, Folder = output }), small = await Time(new() { Auto = true, MaxPx = 1920, Folder = output });
         Log.Add($"       Je Foto mit 12 Megapixeln: volle Größe {full:0.00} s, auf 1920 Pixel {small:0.00} s, Speicher höchstens {Process.GetCurrentProcess().PeakWorkingSet64 >> 20} MB");
         Check("Stapel: unter 3 s je Foto", full < 3 && small < 3);
+    }
+
+    /// <summary>Fotografiert eine gemalte Rundum-Szene mit bekannter Kamera; das Panorama muss dieselbe Szene wieder ergeben.</summary>
+    static async Task PanoramaPart(string folder)
+    {
+        string pics = Path.Combine(folder, "Rundblick");
+        Directory.CreateDirectory(pics);
+        const int TW = 6000, TH = 3000;
+        var rnd = new Random(5);
+        var v = new DrawingVisual();
+        using (var c = v.RenderOpen())
+        {
+            c.DrawRectangle(new LinearGradientBrush(Color.FromRgb(90, 140, 210), Color.FromRgb(120, 130, 80), 90), null, new(0, 0, TW, TH));
+            for (int i = 0; i < 5000; i++)
+            {
+                var b = new SolidColorBrush(Color.FromRgb((byte)rnd.Next(40, 215), (byte)rnd.Next(40, 215), (byte)rnd.Next(40, 215)));
+                double x = rnd.Next(TW), y = rnd.Next(TH), w = rnd.Next(12, 90), h = rnd.Next(12, 90);
+                if (i % 3 == 0) c.DrawEllipse(b, null, new(x, y), w / 2, h / 2); else c.DrawRectangle(b, null, new(x, y, w, h));
+            }
+        }
+        var rtb = new RenderTargetBitmap(TW, TH, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(v);
+        var scene = Effects.Read(rtb).Data;
+        int At(double yaw, double pitch) => (Math.Clamp((int)((pitch / Math.PI + 0.5) * TH), 0, TH - 1) * TW + (((int)Math.Floor((yaw / (2 * Math.PI) + 0.5) * TW) % TW) + TW) % TW) * 4;
+
+        BitmapSource Snap(double yaw, double pitch, double roll, double light, int w, int h, double focal)
+        {
+            var o = new byte[w * h * 4];
+            double f = focal * Math.Max(w, h), cy = Math.Cos(yaw), sy = Math.Sin(yaw), cp = Math.Cos(pitch), sp = Math.Sin(pitch), cr = Math.Cos(roll), sr = Math.Sin(roll);
+            Parallel.For(0, h, y =>
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    double a = (x - (w - 1) / 2.0) / f, b = (y - (h - 1) / 2.0) / f, x1 = a * cr - b * sr, y1 = a * sr + b * cr, y2 = y1 * cp + sp, z2 = cp - y1 * sp, x3 = x1 * cy + z2 * sy, z3 = z2 * cy - x1 * sy;
+                    int s = At(Math.Atan2(x3, z3), Math.Atan2(y2, Math.Sqrt(x3 * x3 + z3 * z3))), t = (y * w + x) * 4;
+                    for (int ch = 0; ch < 3; ch++) o[t + ch] = (byte)Math.Min(255, scene[s + ch] * light);
+                    o[t + 3] = 255;
+                }
+            });
+            return Effects.Write(w, h, o, w * 4);
+        }
+        // Mittlere Abweichung von der Szene; yaw und pitch sagen, wohin ein Punkt des Panoramas blickt.
+        double Off(BitmapSource img, Func<double, double, (double, double)> look)
+        {
+            var (px, stride) = Effects.Read(img);
+            double sum = 0; int count = 0;
+            for (int y = 3; y < img.PixelHeight; y += 7) for (int x = 3; x < img.PixelWidth; x += 7)
+            {
+                var (yaw, pitch) = look(x - img.PixelWidth / 2.0, y - img.PixelHeight / 2.0);
+                int s = At(yaw, pitch), t = y * stride + x * 4;
+                for (int ch = 0; ch < 3; ch++) sum += Math.Abs(px[t + ch] - scene[s + ch]);
+                count += 3;
+            }
+            return sum / count;
+        }
+
+        // Eine Reihe aus der Hand: leicht verwackelt, verschieden hell, nicht der Reihe nach
+        double[] turn = [0.9, -0.9, 0, -0.45, 0.45];
+        var row = turn.Select((y, i) => Snap(y, 0.02 * (i % 3 - 1), 0.015 * (i % 2 * 2 - 1), 1 - 0.06 * (i % 3), 900, 600, 0.9)).ToList();
+        var p = await Task.Run(() => Panorama.Create(row));
+        Check($"Panorama: Reihe erkannt ({p?.InfoForTest})", p is { Used.Length: 5 } && Math.Abs(p.FocalForTest - 0.9) < 0.015 && Math.Abs(p.DegreesWide - 161) < 6);
+        if (p is null) return;
+        var all = await Task.Run(() => p.Render(3000, 9_000_000, false));
+        var cut = await Task.Run(() => p.Render(3000, 9_000_000, true));
+        double k = all.PixelWidth / (p.DegreesWide * Math.PI / 180);
+        double off = Enumerable.Range(-8, 17).Min(dy => Off(cut, (x, y) => (x / k, Math.Atan((y + dy * 4) / k)))), wrong = Off(cut, (x, y) => (x / k + 0.3, Math.Atan(y / k)));
+        Check($"Panorama: gleicht der Szene (Abweichung {off:0.0}, falsch ausgerichtet {wrong:0.0})", off < wrong * 0.45);
+        var edges = Effects.Read(cut).Data;
+        bool white = false;
+        for (int i = 0; i < edges.Length; i += 4) white |= edges[i] == 255 && edges[i + 1] == 255 && edges[i + 2] == 255;
+        Check($"Panorama: ohne leere Ecken zugeschnitten ({all.PixelWidth}x{all.PixelHeight} zu {cut.PixelWidth}x{cut.PixelHeight})", !white && cut.PixelHeight > all.PixelHeight * 0.7 && cut.PixelWidth > all.PixelWidth * 0.85);
+
+        var tall = await Task.Run(() => Panorama.Create([Snap(0, -0.5, 0, 1, 900, 600, 0.9), Snap(0, 0, 0, 1, 900, 600, 0.9), Snap(0, 0.5, 0, 1, 900, 600, 0.9)]));
+        var tallImg = tall is null ? null : await Task.Run(() => tall.Render(1500, 2_000_000, true));
+        Check($"Panorama: übereinander ({tall?.InfoForTest})", tall is { Used.Length: 3 } && tallImg!.PixelHeight > tallImg.PixelWidth);
+        var grid = await Task.Run(() => Panorama.Create([.. from y in new[] { -0.22, 0.22 } from x in new[] { -0.4, 0, 0.4 } select Snap(x, y, 0, 1, 900, 600, 0.9)]));
+        Check($"Panorama: zwei Reihen ({grid?.InfoForTest})", grid is { Used.Length: 6 } && Math.Abs(grid.FocalForTest - 0.9) < 0.02);
+        var round = await Task.Run(() => Panorama.Create([.. Enumerable.Range(0, 10).Select(i => Snap(i * Math.PI / 5, 0, 0, 1, 900, 600, 0.9))]));
+        var roundImg = round is null ? null : await Task.Run(() => round.Render(2400, 3_000_000, true));
+        Check($"Panorama: voller Rundblick ({round?.InfoForTest}; {roundImg?.PixelWidth}x{roundImg?.PixelHeight})", round is { Used.Length: 10, DegreesWide: > 355 } && roundImg!.PixelWidth > roundImg.PixelHeight * 5);
+        if (roundImg is not null) SavePng(roundImg, Path.Combine(folder, "panorama-rund.png"));
+        var plain = Effects.Write(600, 400, Enumerable.Repeat((byte)200, 600 * 400 * 4).ToArray(), 2400);
+        Check("Panorama: Fremdes, Leeres und Winziges passt nicht zusammen", await Task.Run(() => Panorama.Create([Snap(0, 0, 0, 1, 900, 600, 0.9), Snap(2.5, 0, 0, 1, 900, 600, 0.9)]) is null
+            && Panorama.Create([plain, plain]) is null && Panorama.Create([Demo.Paint(1, 20, 10), Demo.Paint(1, 20, 10), Demo.Paint(1, 1, 1)]) is null));
+
+        // Fenster mit echten Dateien in 12 Megapixeln und einem Foto, das nicht dazugehört
+        for (int i = 0; i < 5; i++) Images.SaveJpeg(Snap(turn[i], 0.02 * (i % 3 - 1), 0, 1, 4000, 3000, 0.9), Path.Combine(pics, $"P_{i}.jpg"), taken: new DateTime(2025, 6, 1, 12, i, 0));
+        Demo.WriteJpeg(Path.Combine(pics, "P_9.jpg"), 3, DateTime.Now);
+        var before = Directory.GetFiles(pics).ToDictionary(f => f, Hash);
+        var home = new Root { Path = pics, Online = true };
+        var photos = before.Keys.Order().Select(f => Photo.FromFile(home, new FileInfo(f))).ToList();
+        var win = new PanoramaWindow(photos);
+        win.Show();
+        Check("Panorama: Vorschau im Fenster", await Until(() => win.Ready || win.Failed, 40) && win.Ready && win.Info.Contains("P_9.jpg"));
+        await Shot((FrameworkElement)win.Content, Path.Combine(folder, "panorama.png"));
+        var time = Stopwatch.StartNew();
+        await win.SaveAsync();
+        double seconds = time.Elapsed.TotalSeconds;
+        var info = win.Result is { } r ? Images.ReadInfo(r) : null;
+        Log.Add($"       Panorama aus 5 Fotos mit 12 Megapixeln: {seconds:0.0} s, {info?.Width}x{info?.Height}, Speicher höchstens {Process.GetCurrentProcess().PeakWorkingSet64 >> 20} MB");
+        Check($"Panorama: gespeichert neben den Fotos ({Path.GetFileName(win.Result)})", win.Result == Path.Combine(pics, "P_0_Panorama.jpg") && info is { Width: > 7000 } && info.Taken == new DateTime(2025, 6, 1, 12, 0, 0) && !win.IsVisible);
+        Check("Panorama: Originale unverändert", before.All(b => Hash(b.Key) == b.Value));
+
+        File.WriteAllText(Path.Combine(pics, "kaputt.jpg"), "kein Bild");
+        var bad = new PanoramaWindow([photos[0], Photo.FromFile(home, new FileInfo(Path.Combine(pics, "kaputt.jpg")))]);
+        bad.Show();
+        Check("Panorama: unlesbares Foto wird genannt", await Until(() => bad.Failed) && bad.Info.Contains("kaputt.jpg"));
+        bad.Close();
+        var quit = new PanoramaWindow(photos);
+        quit.Show();
+        quit.Close();
+        Check("Panorama: Schließen während der Berechnung", await Until(() => !quit.IsVisible) && Directory.GetFiles(pics).Length == before.Count + 2);
     }
 
     static async Task DuplicatePart(string folder)
