@@ -684,6 +684,37 @@ static class SelfTest
         Check("Einfach: danach ist das neue Foto zu sehen", m.Current?.Name == "Garten_bearbeitet.jpg");
         Check("Einfach: Original unverändert", Hash(file) == original);
 
+        // Collage: Knopf, Fotos anklicken, Weiter, Zurück, Weiter, Speichern
+        async Task<T> Opened<T>() where T : Window { await Until(() => Application.Current.Windows.OfType<T>().Any(w => w.IsLoaded)); return Application.Current.Windows.OfType<T>().Single(); }
+        void Later(ButtonBase b) => _ = win.Dispatcher.BeginInvoke(() => b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)));
+        ButtonBase Named(Window w, string text) => Buttons(w).First(b => b.Content as string == text);
+        Later(m.EasyCollage);
+        var pick = await Opened<PickWindow>();
+        Check("Einfach: Collage beginnt ohne Vorauswahl", !pick.Next.IsEnabled && pick.List.Items.Count == 7 && pick.List.SelectedItems.Count == 0);
+        for (int i = 0; i < 4; i++) pick.List.SelectedItems.Add(pick.List.Items[i]);
+        pick.List.SelectedItems.Remove(pick.List.Items[1]);
+        Check("Einfach: Auswahl wird gezählt", pick.Next.IsEnabled && pick.Info == "3 Fotos ausgewählt");
+        await Until(() => pick.List.Items.Cast<Photo>().All(p => p.Thumb is not null));
+        await Shot((FrameworkElement)pick.Content, Path.Combine(folder, "va-auswahl.png"));
+        Later(pick.Next);
+        var col = await Opened<CollageWindow>();
+        await Until(() => col.Ready);
+        await Shot((FrameworkElement)col.Content, Path.Combine(folder, "vb-collage.png"));
+        Check("Einfach: Collage zeigt die gewählten Fotos", col.Order.Count == 3 && Named(col, "Zurück").IsVisible);
+        col.Close();
+        pick = await Opened<PickWindow>();
+        Check("Einfach: „Zurück“ behält die Auswahl", pick.List.SelectedItems.Count == 3);
+        Later(pick.Next);
+        await Until(() => Application.Current.Windows.OfType<CollageWindow>().Any(w => w.Ready));
+        Later(Named(Application.Current.Windows.OfType<CollageWindow>().Single(), "Speichern"));
+        Check("Einfach: Collage gespeichert und gleich zu sehen", await Until(() => m.Current?.Name == "Collage.jpg") && !Application.Current.Windows.OfType<PickWindow>().Any());
+        Check("Einfach: Originale nach der Collage unverändert", Hash(file) == original);
+        var many = new PickWindow(Enumerable.Range(0, 40).Select(_ => Photo.FromFile(lib.Photos[0].Root, new FileInfo(file))).ToList(), []);
+        many.Show();
+        for (int i = 0; i < 31; i++) many.List.SelectedItems.Add(many.List.Items[i]);
+        Check("Einfach: höchstens 30 Fotos, mit Hinweis", many.List.SelectedItems.Count == 30 && many.Next.IsEnabled);
+        many.Close();
+
         var help = new HelpWindow(); help.Show();
         await Shot((FrameworkElement)help.Content, Path.Combine(folder, "v6-hilfe.png"));
         help.Close();

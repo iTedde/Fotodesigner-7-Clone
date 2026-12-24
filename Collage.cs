@@ -267,6 +267,59 @@ public record Collage(CollageStyle Style, double Aspect, Color Back, double Gap,
     }
 }
 
+/// <summary>Fotos durch einfaches Anklicken auswählen; noch ein Klick nimmt ein Foto wieder heraus.</summary>
+public class PickWindow : Window
+{
+    public ListBox List { get; } = new() { SelectionMode = SelectionMode.Multiple, BorderThickness = new(0) };
+    public Button Next { get; } = new() { Content = "Weiter", IsDefault = true, Padding = new(24, 6, 24, 6) };
+    readonly TextBlock _info = new() { FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+
+    /// <summary>Die Auswahl in der Reihenfolge der Anzeige oder null.</summary>
+    public List<Photo>? Result { get; private set; }
+    public string Info => _info.Text;
+
+    public PickWindow(List<Photo> photos, HashSet<Photo> chosen)
+    {
+        Title = "Collage: Fotos auswählen";
+        Width = 860; Height = 600; FontSize = 14;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        ShowInTaskbar = false;
+        List.Background = (Brush)FindResource("MPanel");
+        List.ItemTemplate = (DataTemplate)FindResource("PickTile");
+        List.ItemsPanel = (ItemsPanelTemplate)FindResource("PickPanel");
+        List.ItemContainerStyle = (Style)FindResource("PhotoItem");
+        ScrollViewer.SetHorizontalScrollBarVisibility(List, ScrollBarVisibility.Disabled);
+        List.ItemsSource = photos;
+        foreach (var p in photos.Where(chosen.Contains).Take(Collage.MaxPhotos)) List.SelectedItems.Add(p);
+        List.SelectionChanged += (_, e) =>
+        {
+            bool full = List.SelectedItems.Count > Collage.MaxPhotos;
+            if (full) foreach (var p in e.AddedItems.Cast<Photo>().ToList()) List.SelectedItems.Remove(p);
+            Update(full);
+        };
+        Next.Click += (_, _) => { var set = List.SelectedItems.Cast<Photo>().ToHashSet(); Result = photos.Where(set.Contains).ToList(); Close(); };
+        var cancel = Dialogs.CancelButton();
+        cancel.Click += (_, _) => Close();
+        var buttons = Dialogs.Buttons(Next, cancel);
+        var head = new TextBlock { Text = "Klicke alle Fotos an, die auf die Collage sollen. Noch ein Klick nimmt ein Foto wieder heraus.", FontSize = 15, TextWrapping = TextWrapping.Wrap, Margin = new(0, 0, 0, 10) };
+        var bottom = new DockPanel { Margin = new(0, 10, 0, 0) };
+        DockPanel.SetDock(buttons, Dock.Right);
+        bottom.Children.Add(buttons); bottom.Children.Add(_info);
+        DockPanel.SetDock(head, Dock.Top);
+        DockPanel.SetDock(bottom, Dock.Bottom);
+        Content = new DockPanel { Margin = new(14), Children = { head, bottom, List } };
+        Update(false);
+    }
+
+    void Update(bool full)
+    {
+        int n = List.SelectedItems.Count;
+        Next.IsEnabled = n > 1;
+        _info.Text = full ? $"Mehr als {Collage.MaxPhotos} Fotos passen nicht auf eine Collage."
+            : n switch { 0 => "Noch kein Foto ausgewählt", 1 => "1 Foto ausgewählt, bitte noch mindestens eins", _ => $"{n} Fotos ausgewählt" };
+    }
+}
+
 /// <summary>Collage zusammenstellen, speichern oder drucken.</summary>
 public class CollageWindow : Window
 {
@@ -301,7 +354,7 @@ public class CollageWindow : Window
     public bool Failed { get; private set; }
     public IReadOnlyList<Photo> Order => _items.Select(i => i.Photo).ToList();
 
-    public CollageWindow(List<Photo> photos)
+    public CollageWindow(List<Photo> photos, string cancel = "Abbrechen")
     {
         _photos = photos;
         Title = "Collage erstellen";
@@ -311,7 +364,11 @@ public class CollageWindow : Window
         TextBlock Label(string t) => new() { Text = t };
         _options = new() { Width = 200, Margin = new(0, 0, 14, 0), Children = { Label("Anordnung"), _style, Label("Format"), _format, Label("Hintergrund"), _back, Label("Abstand"), _gap, Label("Überschrift"), _title, _mix } };
         foreach (var (e, name) in new (UIElement, string)[] { (_style, "Anordnung"), (_format, "Format"), (_back, "Hintergrund"), (_gap, "Abstand"), (_title, "Überschrift") }) System.Windows.Automation.AutomationProperties.SetName(e, name);
-        var buttons = Dialogs.Buttons(_save, _print, Dialogs.CancelButton());
+        var back = Dialogs.CancelButton();
+        back.Content = cancel;
+        var buttons = Dialogs.Buttons(_save, _print, back);
+        if (!Settings.Current.Advanced) FontSize = 14;
+        _style.ItemContainerStyle = (Style)FindResource("PhotoItem"); // Auswahl deutlich in Orange
         var bottom = new DockPanel { Margin = new(0, 10, 0, 0) };
         DockPanel.SetDock(buttons, Dock.Right);
         bottom.Children.Add(buttons); bottom.Children.Add(_info);

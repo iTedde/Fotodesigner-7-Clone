@@ -58,6 +58,7 @@ public class HelpWindow : Window
         ("Ein Foto wie gemalt", "Beim Bearbeiten links auf „Als Gemälde“ klicken und einen Stil auswählen. Wenn es dir gefällt, auf „Anwenden“ klicken."),
         ("Etwas ging schief", "Beim Bearbeiten auf „Rückgängig“ klicken, auch mehrmals. Solange du nicht speicherst, passiert nichts."),
         ("Drucken", "Foto auswählen und auf „Drucken“ klicken. Mehrere Fotos wählst du aus, indem du die Strg-Taste gedrückt hältst und sie anklickst."),
+        ("Mehrere Fotos auf einer Seite", "Links einen Ordner anklicken, dann oben auf „Collage“. Alle gewünschten Fotos anklicken und auf „Weiter“ klicken. Jetzt kannst du Anordnung und Überschrift wählen. Zum Schluss auf „Speichern“ oder „Drucken…“ klicken."),
         ("Diashow", "Auf „Diashow“ klicken. Mit der Esc-Taste oben links auf der Tastatur kommst du zurück."),
         ("Ein Foto löschen", "Auf „Löschen“ klicken. Das Foto kommt in den Papierkorb von Windows. Dort kannst du es wieder herausholen."),
     ];

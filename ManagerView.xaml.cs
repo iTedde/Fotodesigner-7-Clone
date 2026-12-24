@@ -1005,6 +1005,7 @@ public partial class ManagerView : UserControl
     async void OpenCollage(object s, RoutedEventArgs e)
     {
         var chosen = Selected().Where(p => !p.IsVideo && p.Root.Online).ToHashSet();
+        if (!Settings.Current.Advanced) { await EasyCollageAsync(chosen); return; }
         if (chosen.Count is < 2 or > Collage.MaxPhotos)
         {
             MessageBox.Show(Win, $"Bitte 2 bis {Collage.MaxPhotos} Fotos auswählen.\n\nHalte dazu die Strg-Taste gedrückt und klicke die Fotos nacheinander an.", "Collage erstellen", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1012,7 +1013,29 @@ public partial class ManagerView : UserControl
         }
         var w = new CollageWindow(Visible.Where(chosen.Contains).ToList()) { Owner = Win };
         w.ShowDialog();
-        if (w.Result is not { } file) return;
+        if (w.Result is { } file) await ShowCollageAsync(file);
+    }
+
+    /// <summary>Einfacher Modus: Fotos in einem eigenen Fenster anklicken, ohne Strg-Taste. „Zurück“ führt wieder zur Auswahl.</summary>
+    async Task EasyCollageAsync(HashSet<Photo> chosen)
+    {
+        var all = Visible.Where(p => !p.IsVideo && p.Root.Online).ToList();
+        if (all.Count < 2) { MessageBox.Show(Win, "Für eine Collage braucht es mindestens 2 Fotos.\n\nBitte zuerst links einen Ordner mit mehreren Fotos anklicken.", "Collage", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+        if (chosen.Count < 2) chosen = []; // nur das gerade gezeigte Foto ist keine bewusste Auswahl
+        while (true)
+        {
+            var pick = new PickWindow(all, chosen) { Owner = Win };
+            pick.ShowDialog();
+            if (pick.Result is not { } photos) return;
+            chosen = [.. photos];
+            var w = new CollageWindow(photos, "Zurück") { Owner = Win };
+            w.ShowDialog();
+            if (w.Result is { } file) { await ShowCollageAsync(file); return; }
+        }
+    }
+
+    async Task ShowCollageAsync(string file)
+    {
         if (_lib.RootOf(System.IO.Path.GetDirectoryName(file)!) is { } root) await _lib.ScanAsync(root);
         ShowPhoto(file);
         Status.Text = $"Collage gespeichert: {System.IO.Path.GetFileName(file)}";

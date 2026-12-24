@@ -1,6 +1,7 @@
 <Application x:Class="FotoStudio.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:FotoStudio">
   <Application.Resources>
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
@@ -120,7 +121,7 @@
 
     <!-- Einfacher Modus: große, beschriftete Knöpfe -->
     <Style x:Key="Easy" TargetType="Button" BasedOn="{StaticResource Flat}">
-      <Setter Property="Width" Value="94"/>
+      <Setter Property="Width" Value="84"/>
       <Setter Property="Height" Value="70"/>
       <Setter Property="FontSize" Value="14"/>
       <Setter Property="Padding" Value="2"/>
@@ -182,5 +183,21 @@
         </Setter.Value>
       </Setter>
     </Style>
+
+    <!-- Fotos auswählen: Ausgewählte tragen einen Haken -->
+    <ItemsPanelTemplate x:Key="PickPanel"><l:TilePanel TileSize="130"/></ItemsPanelTemplate>
+    <DataTemplate x:Key="PickTile">
+      <Grid Width="130" Height="170">
+        <Border BorderBrush="White" BorderThickness="2" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <Image Source="{Binding Thumb}" MaxWidth="126" MaxHeight="150" StretchDirection="DownOnly" RenderOptions.BitmapScalingMode="HighQuality"/>
+        </Border>
+        <Border x:Name="Tick" Width="30" Height="30" CornerRadius="15" Background="#2C8A32" BorderBrush="White" BorderThickness="2" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource Ic}" Text="&#xE73E;" Foreground="White"/>
+        </Border>
+      </Grid>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
   </Application.Resources>
 </Application>

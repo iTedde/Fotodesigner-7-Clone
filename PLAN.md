@@ -18,7 +18,7 @@ Nur für den privaten Gebrauch, mit eigenem Namen, eigenen Symbolen und eigenem 
 
 - Muss auch für Einsteiger leicht bedienbar sein: Der einfache Modus mit großen beschrifteten Knöpfen ist die Vorgabe,
   alles Weitere liegt hinter „Mehr Funktionen“. Neue Funktionen kommen zuerst in den erweiterten Modus.
-  Inzwischen auch im einfachen Modus: „Etwas entfernen“ und „Als Gemälde“
+  Inzwischen auch im einfachen Modus: „Etwas entfernen“, „Als Gemälde“ und „Collage“
 
 ## Version 1
 
