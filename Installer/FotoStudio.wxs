@@ -1,0 +1,28 @@
+<!-- Installiert nur für den angemeldeten Benutzer, daher ohne Administratorrechte.
+     Die Fotodatenbank liegt in %LOCALAPPDATA%\FotoStudio, also außerhalb des Programmordners, und bleibt beim Entfernen erhalten. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Foto Studio" Manufacturer="Foto Studio" Version="$(Version)" Language="1031" Codepage="1252"
+           UpgradeCode="6B0E2B0C-6C0B-4C0E-9B57-3C1D5A7F2E41" Scope="perUser" Compressed="yes">
+    <SummaryInformation Codepage="1252" />
+    <MajorUpgrade DowngradeErrorMessage="Eine neuere Version von Foto Studio ist bereits installiert." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="medium" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgrammeOrdner" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Foto Studio" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Feature Id="Programm" Title="Foto Studio">
+      <Files Directory="INSTALLFOLDER" Include="$(Quelle)\**" />
+      <Component Id="Verknuepfungen" Directory="INSTALLFOLDER" Guid="E1A5B7D4-3F0C-4B62-8C1E-7A9D2F6B8045">
+        <Shortcut Id="Startmenue" Directory="ProgramMenuFolder" Name="Foto Studio" Target="[INSTALLFOLDER]FotoStudio.exe" WorkingDirectory="INSTALLFOLDER" />
+        <Shortcut Id="Desktop" Directory="DesktopFolder" Name="Foto Studio" Target="[INSTALLFOLDER]FotoStudio.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\FotoStudio" Name="Installiert" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>

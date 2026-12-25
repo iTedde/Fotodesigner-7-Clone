@@ -1,4 +1,4 @@
-# Baut bei jedem Versions-Tag (z. B. v1.0.0) die Vollversion und stellt sie als Download bereit.
+# Baut bei jedem Versions-Tag (z. B. v1.0.0) die Installationsdatei und stellt sie als Download bereit.
 name: Release
 
 on:
@@ -27,12 +27,30 @@ jobs:
           foreach ($f in 'FotoStudio.exe', 'hostfxr.dll', 'msvcp140.dll', 'vcruntime140_1.dll', 'onnxruntime.dll', 'e_sqlite3.dll', 'Modelle/face_recognition_sface_2021dec.onnx') {
             if (-not (Test-Path "FotoStudio/$f")) { throw "$f fehlt" }
           }
-          Compress-Archive -Path FotoStudio -DestinationPath FotoStudio.zip
+          dotnet tool install wix --version 5.0.2 --tool-path wixtool
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./wixtool/wix build Installer/FotoStudio.wxs -arch x64 -d Version=$version -d "Quelle=$PWD/FotoStudio" -pdbtype none -o FotoStudio.msi
+          exit $LASTEXITCODE
+
+      - name: Probeinstallation
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $msi = "$PWD\FotoStudio.msi"
+          $exe = "$env:LOCALAPPDATA\Programs\Foto Studio\FotoStudio.exe"
+          $link = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Foto Studio.lnk'
+          $p = Start-Process msiexec -Wait -PassThru -ArgumentList "/i `"$msi`" /qn"
+          if ($p.ExitCode) { throw "Installation: $($p.ExitCode)" }
+          if (-not (Test-Path $exe)) { throw 'FotoStudio.exe fehlt' }
+          if (-not (Test-Path $link)) { throw 'Desktop-Symbol fehlt' }
+          $p = Start-Process msiexec -Wait -PassThru -ArgumentList "/x `"$msi`" /qn"
+          if ($p.ExitCode) { throw "Deinstallation: $($p.ExitCode)" }
+          if (Test-Path $exe) { throw 'Deinstallation unvollständig' }
 
       - name: Veröffentlichen
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME FotoStudio.zip --verify-tag --title "Foto Studio $env:GITHUB_REF_NAME" --notes "**FotoStudio.zip** herunterladen, entpacken und FotoStudio.exe starten. Die Anleitung steht auf der Startseite."
+          gh release create $env:GITHUB_REF_NAME FotoStudio.msi --verify-tag --title "Foto Studio $env:GITHUB_REF_NAME" --notes "**FotoStudio.msi** herunterladen und doppelt anklicken. Die Anleitung steht auf der Startseite."
           exit $LASTEXITCODE
