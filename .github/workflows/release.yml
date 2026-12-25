@@ -1,0 +1,38 @@
+# Baut bei jedem Versions-Tag (z. B. v1.0.0) die Vollversion und stellt sie als Download bereit.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Bauen
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          dotnet publish FotoStudio.csproj -c Release -r win-x64 --self-contained true -p:DebugType=none -p:SatelliteResourceLanguages=de -p:Version=$version -o FotoStudio
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($f in 'FotoStudio.exe', 'hostfxr.dll', 'msvcp140.dll', 'vcruntime140_1.dll', 'onnxruntime.dll', 'e_sqlite3.dll', 'Modelle/face_recognition_sface_2021dec.onnx') {
+            if (-not (Test-Path "FotoStudio/$f")) { throw "$f fehlt" }
+          }
+          Compress-Archive -Path FotoStudio -DestinationPath FotoStudio.zip
+
+      - name: Veröffentlichen
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME FotoStudio.zip --verify-tag --title "Foto Studio $env:GITHUB_REF_NAME" --notes "**FotoStudio.zip** herunterladen, entpacken und FotoStudio.exe starten. Die Anleitung steht auf der Startseite."
+          exit $LASTEXITCODE
